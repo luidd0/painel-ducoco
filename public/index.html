@@ -2318,7 +2318,7 @@ chips();render();go();
   const d=db();const s=d&&await d.doc("lojas/"+c).get();if(!s||!s.exists){B.innerHTML+='<p class="cq-h">Ficha não encontrada.</p>';return}
   const f=JSON.parse(s.data().dados),cor=COR[f.status]||"var(--mu)";
   /* vaga aberta no setor da loja (planilha de vagas): o promotor do roteiro pode já ter saído */
-  const nS=x=>String(x||"").toUpperCase().replace(/[^A-Z0-9]/g,""),tt=x=>String(x||"").toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase()),dm=x=>x?x.slice(8,10)+"/"+x.slice(5,7):"";
+  const nS=x=>String(x||"").toUpperCase().replace(/[^A-Z0-9]/g,"").replace(/^DUCOCO/,""),tt=x=>String(x||"").toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase()),dm=x=>x?x.slice(8,10)+"/"+x.slice(5,7):"";
   const vg=((window.__VAG0||{}).V||[]).find(v=>v.setor&&nS(v.setor)===nS(f.setor)&&!/admitid/i.test(v.status_adm||""));
   const etp=v=>/^ok$/i.test(v.status_rs||"")?"aprovado, aguardando admissão":(v.status_rs||"—");
   const n4=f.s4.feitas+(f.s4.av||0);
