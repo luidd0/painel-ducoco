@@ -36,13 +36,17 @@ await db.connect();
 await db.query("begin transaction read only");
 const q = async (s, p) => (await db.query(s, p)).rows;
 
-const rot = await q(`select pdv_cnpj cnpj, pdv_nome loja, pdv_cidade cidade, pdv_uf_sigla uf, colaborador_nome nome, colaborador_setor setor, colaborador_ativo ativo, frequencia freq, dia_semana dia
-  from public.pdvq_roteiro_linha where ambiente_nome='DUCOCO' and pdv_uf_sigla = any($1) and pdv_cnpj is not null`, [UFS]);
-const cnpjs = [...new Set(rot.map(r => r.cnpj))];
-const vis = await q(`select pdv_cnpj cnpj, visita_data::text d, colaborador_nome nome, visita_status st, visita_fora_roteiro fora,
+const rot = await q(`select nullif(trim(pdv_cnpj),'') cnpj, pdv_nome loja, pdv_cidade cidade, pdv_uf_sigla uf, colaborador_nome nome, colaborador_setor setor, colaborador_ativo ativo, frequencia freq, dia_semana dia
+  from public.pdvq_roteiro_linha where ambiente_nome='DUCOCO' and pdv_uf_sigla = any($1)`, [UFS]);
+// algumas lojas vêm da Rock-at sem CNPJ (ex.: Atacadão e Tenda Itanhaém, setor FT-10): a chave passa a ser o nome da loja
+const semCnpj = [...new Set(rot.filter(r => !r.cnpj).map(r => r.loja))];
+for (const r of rot) if (!r.cnpj) r.cnpj = "N:" + chave(r.loja);
+const cnpjs = [...new Set(rot.map(r => r.cnpj).filter(c => !c.startsWith("N:")))];
+const vis = await q(`select nullif(trim(pdv_cnpj),'') cnpj, pdv_nome loja, visita_data::text d, colaborador_nome nome, visita_status st, visita_fora_roteiro fora,
   nullif(visita_check_in_manual,'') ci, nullif(visita_check_out_manual,'') co
-  from public.pdvq_visitas where ambiente_nome='DUCOCO' and pdv_cnpj = any($1) and visita_data between $2::date - 56 and $2::date
-  order by visita_data desc, nullif(visita_check_in_manual,'') desc nulls last`, [cnpjs, hoje]);
+  from public.pdvq_visitas where ambiente_nome='DUCOCO' and (pdv_cnpj = any($1) or (nullif(trim(pdv_cnpj),'') is null and pdv_nome = any($3))) and visita_data between $2::date - 56 and $2::date
+  order by visita_data desc, nullif(visita_check_in_manual,'') desc nulls last`, [cnpjs, hoje, semCnpj]);
+for (const v of vis) if (!v.cnpj) v.cnpj = "N:" + chave(v.loja);
 // setor com dois ativos no roteiro: fica quem fez loja nos últimos 14 dias (ex.: FT-13, Luan Kacone × Paulo Melo)
 { const lim = new Date(Date.parse(hoje + "T12:00:00Z") - 14 * 864e5).toISOString().slice(0, 10), feitas = new Set(vis.filter(v => v.d >= lim && /^complet/i.test(v.st || "")).map(v => v.nome)), por = {};
   for (const r of rot) if (r.setor && !/^CONTRATAR/i.test(r.nome || "") && r.ativo !== false) (por[r.setor] ||= new Set()).add(r.nome);
@@ -70,7 +74,7 @@ for (const r of rot) {
 const visPor = {};
 for (const v of vis) (visPor[v.cnpj] ||= []).push(v);
 const fichas = [], idx = [];
-const docId = c => String(c).replace(/\D/g, "") || "sem-cnpj";
+const docId = c => String(c).startsWith("N:") ? "n-" + semAc(String(c).slice(2)).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : (String(c).replace(/\D/g, "") || "sem-cnpj");
 for (const L of Object.values(porLoja)) {
   const R = L.rot;
   const titular = R.find(r => !/^CONTRATAR/i.test(r.nome)) || R[0];
