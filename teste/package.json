@@ -1,0 +1,9 @@
+{
+  "name": "teste-painel",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "playwright": "1.63.0",
+    "firebase-admin": "^12.7.0"
+  }
+}
