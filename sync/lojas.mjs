@@ -41,6 +41,8 @@ const rot = await q(`select nullif(trim(pdv_cnpj),'') cnpj, pdv_nome loja, pdv_c
 // algumas lojas vêm da Rock-at sem CNPJ (ex.: Atacadão e Tenda Itanhaém, setor FT-10): a chave passa a ser o nome da loja
 const semCnpj = [...new Set(rot.filter(r => !r.cnpj).map(r => r.loja))];
 for (const r of rot) if (!r.cnpj) r.cnpj = "N:" + chave(r.loja);
+// linha de vaga ("CONTRATAR - DUCOCO SP - FT - 10") pode vir sem setor: tira do nome
+for (const r of rot) if (!r.setor) r.setor = ((/DUCOCO\s+[A-Z]{2}\s*-\s*FT\s*-\s*\d+/i.exec(r.nome || "") || [])[0] || "");
 const cnpjs = [...new Set(rot.map(r => r.cnpj).filter(c => !c.startsWith("N:")))];
 const vis = await q(`select nullif(trim(pdv_cnpj),'') cnpj, pdv_nome loja, visita_data::text d, colaborador_nome nome, visita_status st, visita_fora_roteiro fora,
   nullif(visita_check_in_manual,'') ci, nullif(visita_check_out_manual,'') co
@@ -102,7 +104,7 @@ for (const L of Object.values(porLoja)) {
     s4: { feitas: feitas4, prev: dias.length * 4, av: av4, periodo: `${dt(ini4)} a ${dt(hoje)}` },
     rot: { dias, freq: R[0].freq || "", prox: prox ? dt(prox) : "", p: vaga ? "vaga em aberto" : nomeCurto(titular.nome) },
     fotos: Object.fromEntries(Object.entries(fot[L.cnpj] || {}).map(([m, x]) => [m, { d: dt(x.d), u: x.u }])),
-    vis: V.slice(0, 40).map(v => [dt(v.d), nomeCurto(v.nome), hm(v.ci), hm(v.co), v.st, v.fora === "Sim" ? 1 : 0]),
+    vis: V.slice(0, 40).map(v => [dt(v.d), /^CONTRATAR/i.test(v.nome || "") ? "vaga em aberto" : nomeCurto(v.nome), hm(v.ci), hm(v.co), v.st, v.fora === "Sim" ? 1 : 0]),
     vper: `${dt(new Date(new Date(hoje + "T12:00:00Z") - 56 * 864e5).toISOString())} a ${dt(hoje)}`,
     gerado: hoje + " " + agoraBR.toISOString().slice(11, 16),
   };
