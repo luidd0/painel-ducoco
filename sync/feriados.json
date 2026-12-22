@@ -1,0 +1,64 @@
+[
+{
+"d": "2026-12-14",
+"tipo": "Municipal",
+"nome": "Feriado municipal de Toledo",
+"cid": [
+"TOLEDO"
+],
+"uf": "PR",
+"fonte": "TJPR, calendário forense 2026"
+},
+{
+"d": "2026-12-24",
+"tipo": "Ponto facultativo",
+"nome": "Véspera de Natal",
+"cid": null,
+"uf": null,
+"fonte": "Calendários estaduais 2026 · comércio costuma abrir"
+},
+{
+"d": "2026-12-25",
+"tipo": "Nacional",
+"nome": "Natal",
+"cid": null,
+"uf": null,
+"fonte": "Feriado nacional"
+},
+{
+"d": "2026-12-26",
+"tipo": "Municipal",
+"nome": "Dia da Patrona dos Produtores Colombenses",
+"cid": [
+"COLOMBO"
+],
+"uf": "PR",
+"fonte": "TJPR, calendário forense 2026"
+},
+{
+"d": "2026-12-31",
+"tipo": "Ponto facultativo",
+"nome": "Véspera de Ano-Novo",
+"cid": null,
+"uf": null,
+"fonte": "Calendários estaduais 2026 · comércio costuma abrir"
+},
+{
+"d": "2027-01-01",
+"tipo": "Nacional",
+"nome": "Confraternização Universal",
+"cid": null,
+"uf": null,
+"fonte": "Lei 662/1949"
+},
+{
+"d": "2027-01-25",
+"tipo": "Municipal",
+"nome": "Aniversário de São Paulo",
+"cid": [
+"SAO PAULO"
+],
+"uf": "SP",
+"fonte": "Lei municipal 7.008/1967"
+}
+]
