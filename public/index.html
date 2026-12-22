@@ -1811,7 +1811,7 @@ async function vagLer(f){if(!f)return;vagMsg("Lendo a planilha…");
  try{if(!window.XLSX)await new Promise((ok,er)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";s.onload=ok;s.onerror=()=>er(new Error("Não consegui carregar o leitor de planilhas. Verifique a internet e tente de novo."));document.head.appendChild(s)});
   const wb=XLSX.read(await f.arrayBuffer(),{type:"array",cellDates:true}),R=vagParse(wb,f.lastModified);
   if(!R.V.V.length&&!confirm("Nenhuma vaga aberta de Ducoco SP/Sul foi encontrada nesta planilha. Substituir mesmo assim?"))return vagMsg("Nada foi alterado.");
-  VAG=R.V;try{firebase.firestore().doc("painel/vagas").set({lida_em:new Date().toISOString(),por:(firebase.auth().currentUser||{}).email||"",dados:JSON.stringify(VAG)}).catch(e=>toast("A planilha não foi salva para todos: "+(e.message||e)))}catch(e){}
+  VAG=R.V;window.__VAG0=VAG;try{firebase.firestore().doc("painel/vagas").set({lida_em:new Date().toISOString(),por:(firebase.auth().currentUser||{}).email||"",dados:JSON.stringify(VAG)}).catch(e=>toast("A planilha não foi salva para todos: "+(e.message||e)))}catch(e){}
   render();go();const e=R.ex;vagMsg(`Pronto: ${VAG.V.length} vagas abertas de Ducoco SP. Das ${e.lidas} linhas lidas: ${e.fora} de outros clientes/estados, ${e.fechadas} já fechadas (${VAG.F.length} delas nos últimos 60 dias), ${e.antigas} com pedido há mais de 150 dias.`,"var(--gn)")}
  catch(er){vagMsg("Não deu certo: "+er.message,"var(--rd)")}}
 function limTab(){const ex=Object.entries(LIMR).filter(([k])=>k!=="_padrao");return `Padrão: <b>${hh(LIMD())}</b>${ex.length?" · ajustadas: "+ex.map(([k,v])=>`${esc(tc(k))} <b>${hh(v)}</b>`).join(" · "):" · nenhuma rede ajustada"}`}
@@ -2246,7 +2246,7 @@ chips();render();go();
 .cq-big{display:flex;align-items:center;justify-content:space-between;border-radius:12px;padding:12px 14px;margin:12px 0;background:color-mix(in srgb,var(--c) 14%,var(--pn));border:1px solid color-mix(in srgb,var(--c) 45%,var(--ln))}
 .cq-big b{font-size:26px;line-height:1}.cq-big small{display:block;color:var(--mu);font-size:12px;margin-top:4px}
 .cq-pill{font-size:11.5px;font-weight:700;border-radius:99px;padding:3px 9px;background:var(--c);color:#0b0b0b}
-.cq-grid{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--ln);border-radius:12px;overflow:hidden}
+.cq-vaga{margin:10px 0 2px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--rd) 55%,transparent);border-radius:12px;background:color-mix(in srgb,var(--rd) 8%,transparent)}.cq-vaga b{display:block;color:var(--rd);font-size:13px;margin-bottom:3px}.cq-vaga p{margin:0;font-size:12.5px;line-height:1.45;color:var(--ink)}.cq-s4{display:block;margin-top:2px;font-size:11px;color:var(--mu)}.cq-grid{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--ln);border-radius:12px;overflow:hidden}
 .cq-grid div{padding:9px 12px;border-bottom:1px solid var(--ln)}.cq-grid div:nth-child(odd){border-right:1px solid var(--ln)}
 .cq-grid div:nth-last-child(-n+2){border-bottom:0}
 .cq-grid small{display:block;color:var(--mu);font-size:11.5px}.cq-grid b{font-size:13.5px}
@@ -2300,14 +2300,20 @@ chips();render();go();
  async function ficha(c,t){B.innerHTML=`<div class="cq-q"><span>${esc(t||"")}</span></div><p class="cq-h">Lendo visitas, roteiro e fotos…</p>`;
   const d=db();const s=d&&await d.doc("lojas/"+c).get();if(!s||!s.exists){B.innerHTML+='<p class="cq-h">Ficha não encontrada.</p>';return}
   const f=JSON.parse(s.data().dados),cor=COR[f.status]||"var(--mu)";
+  /* vaga aberta no setor da loja (planilha de vagas): o promotor do roteiro pode já ter saído */
+  const nS=x=>String(x||"").toUpperCase().replace(/[^A-Z0-9]/g,""),tt=x=>String(x||"").toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase()),dm=x=>x?x.slice(8,10)+"/"+x.slice(5,7):"";
+  const vg=((window.__VAG0||{}).V||[]).find(v=>v.setor&&nS(v.setor)===nS(f.setor)&&!/admitid/i.test(v.status_adm||""));
+  const etp=v=>/^ok$/i.test(v.status_rs||"")?"aprovado, aguardando admissão":(v.status_rs||"—");
+  const n4=f.s4.feitas+(f.s4.av||0);
   const marcas=Object.keys(f.fotos);
   B.innerHTML=`<div class="cq-q"><span>${esc(t||f.n)}</span></div><div class="cq-card">
    <h4>${esc(f.n)}</h4><div class="sub">${esc(f.cid)}/${esc(f.uf)} · ${esc(f.setor)}</div>
-   <div class="cq-big" style="--c:${cor}"><div><b>${f.dias==null?"—":f.dias+(f.dias===1?" dia":" dias")}</b><small>${f.dias==null?"nenhuma visita concluída em 8 semanas":"desde a última visita concluída"}</small></div><span class="cq-pill" style="--c:${cor}">${esc(f.status[0].toUpperCase()+f.status.slice(1))}</span></div>
+   <div class="cq-big" style="--c:${cor}"><div><b>${f.dias==null?"—":f.dias+(f.dias===1?" dia":" dias")}</b><small>${f.dias==null?"nenhuma visita concluída em 8 semanas":"desde a última visita"}</small></div><span class="cq-pill" style="--c:${cor}">${esc(f.status[0].toUpperCase()+f.status.slice(1))}</span></div>
    <div class="cq-grid"><div><small>Última visita</small><b>${f.ult?esc(f.ult.d)+(f.ult.av?" (avulsa)":""):"—"}</b></div><div><small>Horário</small><b>${f.ult&&f.ult.h?esc(f.ult.h):"—"}</b></div>
-    <div><small>Promotor atual</small><b>${esc(f.prom)}</b></div><div><small>Em 4 semanas (${esc(f.s4.periodo)})</small><b>${f.s4.feitas} de ${f.s4.prev} no roteiro${f.s4.av?` +${f.s4.av} avulsa${f.s4.av>1?"s":""}`:""}</b></div></div>
+    <div><small>Promotor atual</small><b${vg?' style="color:var(--rd)"':""}>${vg?"Vaga aberta":esc(f.prom)}</b></div><div><small>Em 4 semanas</small><b>${n4} ${n4===1?"visita":"visitas"}</b><small class="cq-s4">${f.s4.feitas} de ${f.s4.prev} previstas${f.s4.av?` · +${f.s4.av} avulsa${f.s4.av>1?"s":""}`:""} · ${esc(f.s4.periodo)}</small></div></div>
+   ${vg?`<div class="cq-vaga"><b>Setor sem promotor: vaga ${esc(vg.codigo)} aberta</b><p>${vg.substituido?`${esc(tt(vg.substituido))} saiu${vg.data_deslig?" em "+dm(vg.data_deslig):""} · `:""}seleção: ${esc(tt(etp(vg)).replace(/^./,c=>c.toUpperCase()))}${vg.recrutadora?" ("+esc(vg.recrutadora)+")":""} · admissão: ${esc(vg.status_adm||"—")}${vg.inicio?" · início previsto "+dm(vg.inicio):""}${vg.novo?" · novo: "+esc(tt(vg.novo)):""}. A Rock-at ainda pode mostrar o nome antigo no roteiro.</p></div>`:""}
    <div class="cq-sec"><div class="hd"><b>Roteiro</b><small>${esc(f.rot.freq)}</small></div><div class="cq-days">${[1,2,3,4,5,6].map(i=>`<span class="${f.rot.dias.includes(i)?"cq-sel":""}">${DS[i]}</span>`).join("")}</div>
-    <p class="cq-note">${f.rot.prox?`Próxima visita: <b>${esc(f.rot.prox)}</b> · ${esc(f.rot.p)}`:"Sem dia de visita no roteiro."}</p></div>
+    <p class="cq-note">${f.rot.prox?`Próxima visita: <b>${esc(f.rot.prox)}</b> · ${vg?"setor sem promotor":esc(f.rot.p)}`:"Sem dia de visita no roteiro."}</p></div>
    <div class="cq-sec"><div class="hd"><b>Fotos de gôndola</b><small>últimos 60 dias</small></div>${marcas.length?`<div class="cq-tabs">${marcas.map((m,i)=>`<button data-m="${m}" class="${i===0?"cq-sel":""}">${m} ${f.fotos[m].u.length}</button>`).join("")}</div><div id="cqfo"></div>`:'<p class="cq-note">Sem fotos de gôndola nos últimos 60 dias.</p>'}</div>
    <div class="cq-sec"><div class="hd"><b>Visitas</b><small>${esc(f.vper)}</small></div><div class="cq-vl">${f.vis.length?f.vis.map(v=>{const c=v[4]==="Completa"?"var(--gn)":v[4]==="Justificada"?"var(--am)":v[4]==="Em Progresso"?"var(--bl)":"var(--mu)";return `<div><span><i style="--c:${c}"></i>${esc(v[0])}</span><span>${esc(v[1])}${v[5]?" <em>avulsa</em>":""}<br><em>${esc(v[4])}</em></span><em>${v[2]?esc(v[2])+"–"+esc(v[3]||"…"):""}</em></div>`}).join(""):'<p class="cq-note">Nenhuma visita nas últimas 8 semanas.</p>'}</div></div>
    <p class="cq-note">Ficha gerada em ${esc(f.gerado.slice(8,10)+"/"+f.gerado.slice(5,7)+" às "+f.gerado.slice(11))} · Rock-at.</p></div>`;
