@@ -1,0 +1,106 @@
+# Leitura da Rock-at -> Firestore. Quem dispara (workflow_dispatch):
+#  - cron-job.org: a cada 15 min, seg a sex 07h-16h45 e sáb 07h-11h45 (horário de Brasília);
+#  - botão Atualizar do painel: manda historico=sim e atualiza tudo.
+# O que roda:
+#  - sempre: leitura do dia (Plano de ação);
+#  - histórico (Ontem, Radar, Highlight, Notas): na primeira leitura do dia, às 12h, às 16h45 e no botão;
+#  - Consulta de loja e bases (tempo em loja, previsto x realizado, pesquisas, cobertura, lojas há 7+ dias):
+#    na hora cheia e no botão.
+# Para economizar a cota grátis do GitHub, as partes pesadas não rodam a cada 15 min.
+name: Sincronizar Rock-at
+
+on:
+  workflow_dispatch:
+    inputs:
+      so_teste:
+        description: "Só conferir, sem gravar (sim/não)"
+        default: "não"
+      dia:
+        description: "Dia AAAA-MM-DD (vazio = hoje)"
+        default: ""
+      historico:
+        description: "Atualizar tudo agora: histórico, Consulta de loja e bases (sim/não)"
+        default: "não"
+
+concurrency:
+  group: sync-rockat
+  cancel-in-progress: false
+
+env:
+  DB_HOST: ${{ secrets.DB_HOST }}
+  DB_PORT: "5432"
+  DB_NAME: ${{ secrets.DB_NAME }}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v5
+      # a instalação fica guardada entre uma busca e outra: só reinstala quando as dependências mudam
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - id: dep
+        uses: actions/cache@v4
+        with:
+          path: sync/node_modules
+          key: sync-${{ runner.os }}-node22-${{ hashFiles('sync/package-lock.json') }}
+      - if: steps.dep.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+        working-directory: sync
+      # nomes de promotores e lojas ficam no Firestore protegido, não no repositório
+      - name: Mapas de nomes e lojas
+        run: node pega-mapas.mjs
+        working-directory: sync
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - name: Quando rodar cada parte
+        id: quando
+        run: |
+          H=$(TZ=America/Sao_Paulo date +%H); M=$(date -u +%M)
+          TUDO=0; [ "${{ inputs.historico }}" = "sim" ] && TUDO=1
+          HORA=0; [ "$M" -lt 15 ] && HORA=1
+          FH=0; { [ "$H" = "12" ] && [ "$M" -lt 15 ]; } || { [ "$H" = "16" ] && [ "$M" -ge 45 ]; } && FH=1
+          echo "tudo=$TUDO" >> $GITHUB_OUTPUT; echo "hora=$HORA" >> $GITHUB_OUTPUT; echo "forcar_hist=$FH" >> $GITHUB_OUTPUT
+          echo "SP $H:$M · tudo=$TUDO · hora cheia=$HORA · reforço do histórico=$FH"
+      # se a Rock-at estiver lenta (timeout), tenta de novo uma vez depois de 45 s
+      - name: Leitura do dia
+        run: node plano.mjs || { echo "Rock-at lenta, nova tentativa em 45 s"; sleep 45; node plano.mjs; }
+        working-directory: sync
+        env:
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
+          DIA: ${{ inputs.dia }}
+      - name: Histórico (Ontem, Radar, Highlight, Notas)
+        working-directory: sync
+        continue-on-error: true
+        run: node historico.mjs || { echo "Rock-at lenta, nova tentativa em 45 s"; sleep 45; node historico.mjs; }
+        env:
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
+          FORCAR: ${{ (steps.quando.outputs.tudo == '1' || steps.quando.outputs.forcar_hist == '1') && '1' || '' }}
+      - name: Bases do Plano de ação (hora cheia e botão)
+        if: steps.quando.outputs.tudo == '1' || steps.quando.outputs.hora == '1'
+        working-directory: sync
+        continue-on-error: true
+        run: node bases.mjs || { echo "Rock-at lenta, nova tentativa em 45 s"; sleep 45; node bases.mjs; }
+        env:
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
+      - name: Consulta de loja (hora cheia e botão)
+        if: steps.quando.outputs.tudo == '1' || steps.quando.outputs.hora == '1'
+        working-directory: sync
+        continue-on-error: true
+        run: node lojas.mjs
+        env:
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
