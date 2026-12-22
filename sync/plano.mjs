@@ -59,6 +59,7 @@ const vis = await q(`select user_id, colaborador_nome nome, setor, colaborador_p
   order by colaborador_nome, nullif(visita_check_in_manual,'') nulls last`, [hoje, UFS]);
 // loja identificada pelo NOME (22/12/2026): o campo cnpj passa a guardar a chave do nome; o CNPJ real fica em cj só para achar a coordenada
 for (const v of vis) { v.cj = v.cnpj; v.cnpj = chave(v.loja); }
+const lojasK = [...new Set(vis.map(v => v.cnpj).filter(Boolean))];
 const lojasN = [...new Set(vis.map(v => v.loja).filter(Boolean))], cjs = [...new Set(vis.map(v => v.cj).filter(Boolean))];
 const tip = Object.fromEntries((await q(`select pdv_nome c, round(percentile_cont(0.5) within group (order by extract(epoch from visita_tempo_loja_manual::interval)/60)) m
   from public.pdvq_visitas where ambiente_nome='DUCOCO' and visita_status='Completa' and pdv_nome = any($1) and visita_data between $2::date - 30 and $2::date - 1
@@ -146,7 +147,7 @@ const dados = {
   fonte: { dia: hoje, agora: hhmm(agoraBR), view: true, gerado_em: new Date().toISOString() },
 };
 
-const resumo = `${hoje} ${dados.D.gerado} · ${P.length} promotores · r ${P.filter(p => p.lv === "r").length} · a ${P.filter(p => p.lv === "a").length} · g ${P.filter(p => p.lv === "g").length} · curtas ${CURTAS.length} · cedo ${CEDO.length} · lojas sem tempo típico ${cnpjs.filter(c => tip[c] == null).length}/${cnpjs.length} · sem coordenada ${cnpjs.filter(c => !geo[c]).length}`;
+const resumo = `${hoje} ${dados.D.gerado} · ${P.length} promotores · r ${P.filter(p => p.lv === "r").length} · a ${P.filter(p => p.lv === "a").length} · g ${P.filter(p => p.lv === "g").length} · curtas ${CURTAS.length} · cedo ${CEDO.length} · lojas sem tempo típico ${lojasK.filter(c => tip[c] == null).length}/${lojasK.length} · sem coordenada ${lojasK.filter(c => !geo[c]).length}`;
 console.log(resumo);
 // o resumo público mostra só números (o repositório é público: nada de nomes nos registros)
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Leitura\n${resumo}\n`);
