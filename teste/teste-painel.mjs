@@ -55,10 +55,10 @@ for (const c of CENARIOS) for (const t of TAMANHOS) for (const tema of ["dark", 
   await pg.waitForTimeout(2500);
   await pg.evaluate(x => { document.documentElement.dataset.theme = x; }, tema);
   if (!c.bloquear) {
-    const ok = await pg.evaluate(() => !!(window.__HIST && window.__BASE && window.__DASH0 && document.getElementById("lg").hidden));
+    const ok = await pg.evaluate(() => !!(window.__HIST && window.__BASE && window.__DASH0 && document.getElementById("pqlg").hidden));
     if (!ok) falhas.push(`[${c.nome} · ${t.nome}] o painel não abriu com os dados (histórico, bases e leitura do dia)`);
   } else {
-    const tela = await pg.evaluate(() => !document.getElementById("lg").hidden);
+    const tela = await pg.evaluate(() => !document.getElementById("pqlg").hidden);
     if (!tela) falhas.push(`[${c.nome} · ${t.nome}] sem banco, a tela de entrada deveria aparecer`);
   }
   for (const h of TELAS) {
