@@ -2573,7 +2573,7 @@ body:has(#vigia) #cortew{bottom:86px}
 
  if(T&&local){carregar();return}
  if(!fb){L.classList.add("f");tela("entrar");$("lgh").textContent="Sem conexão";$("lgp").textContent="Não consegui falar com o servidor. Confira a internet e recarregue a página.";$("lgok").textContent="Recarregar";modo="recarregar";$("lgf").classList.add("so");return}
- var auth=firebase.auth();
+ var auth=firebase.auth();auth.languageCode="pt";
  esperando("Abrindo…");
  auth.onAuthStateChanged(function(u){
   if(rodou)return;
