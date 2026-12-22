@@ -106,6 +106,10 @@ const RUPQ = (t, tab) => `select '${t}' t, date_trunc('week', "Data e Hora da pe
   from public.${tab} where "UF (Sigla)"::text=$1 and "Data e Hora da pesquisa" >= $2::date and "Data e Hora da pesquisa" < $3::date + 1`;
 const RUPR = await q(`select distinct on (t, c, p, w) * from (${RUPQ("DUCOCO", "pdvq_exec_ducoco_ruptura")} union all ${RUPQ("NOTCO", "pdvq_exec_notco_ruptura")} union all ${RUPQ("FROOTY", "pdvq_exec_frooty_ruptura")}) x
   order by t, c, p, w, d desc`, [UF, RINI, W1[1]]);
+// loja identificada pelo NOME (22/12/2026): o campo cnpj passa a guardar a chave do nome
+for (const v of VIS) v.cnpj = chave(v.loja);
+for (const r of ROT) r.cnpj = r.loja ? chave(r.loja) : null;
+for (const r of RUPR) r.c = chave(r.loja);
 await db.query("rollback"); await db.end();
 console.log(`leitura: ${VIS.length} visitas, ${ROT.length} linhas de roteiro, ${RUPR.length} itens de ruptura (loja × item × semana) em ${Math.round((Date.now() - t0) / 1000)} s`);
 
@@ -318,7 +322,7 @@ const R = Object.entries(agr(r => r.rede || "—")).map(([k, x]) => [k, x.a[0], 
 const PRr = Object.entries(agr(r => { const l = LJR[r.c]; return l ? (l.col || "—") : (r.col || "—"); })).map(([k, x]) => [pi(k), x.a[0], x.a[1], x.b[0], x.b[1], x.la.size, x.lr.size]).sort((a, b) => b[2] - a[2]);
 const ultRep = RUPR.filter(r => r.w === wA).reduce((m, r) => r.d > m ? r.d : m, "");
 // cobertura: lojas do roteiro (promotor ativo) que tiveram pesquisa de ruptura na semana, por marca
-const dig = s => String(s || "").replace(/\D/g, "");
+const dig = s => String(s || "");
 const rotL = new Set(ROT.filter(r => r.ativo !== false && !contratar(r.nome) && r.cnpj).map(r => dig(r.cnpj)));
 const covW = w => { const o = {}, all = new Set(); for (const m of MK) o[m] = new Set(); for (const r of RUPR) if (r.w === w && rotL.has(dig(r.c))) { o[r.t].add(dig(r.c)); all.add(dig(r.c)); } return { ...Object.fromEntries(MK.map(m => [m, o[m].size])), T: all.size }; };
 const COV = { rot: rotL.size, a: covW(wA), b: covW(wB) };

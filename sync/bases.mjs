@@ -80,6 +80,8 @@ const CAD = Object.fromEntries((await q(`select nome, max(celular) cel, max(seto
   from public.pdvq_base_promotores where ambiente='DUCOCO' and nome = any($1) group by 1`, [nomes])).map(r => [r.nome, r]));
 const ATI = await q(`select colaborador nome, pdv_nome loja, pdv_cnpj cnpj, formulario_nome f, tarefa_status s, pesquisas p
   from public.pdvq_atividades where ambiente_nome='DUCOCO' and pdv_uf_sigla::text=$1 and visita_data=$2::date`, [UF, hoje]);
+// loja identificada pelo NOME (22/12/2026): o campo cnpj passa a guardar a chave do nome; o CNPJ real fica em cj só para achar a coordenada
+for (const x of [...VS, ...ROT, ...ATI]) { x.cj = x.cnpj; x.cnpj = x.loja ? chave(x.loja) : null; }
 await db.query("rollback"); await db.end();
 console.log(`leitura: ${VS.length} visitas, ${ROT.length} roteiro, ${PDV.length} PDVs, ${ATI.length} tarefas em ${Math.round((Date.now() - t0) / 1000)} s`);
 
@@ -87,7 +89,7 @@ console.log(`leitura: ${VS.length} visitas, ${ROT.length} roteiro, ${PDV.length}
 const geoC = {}, geoN = {};
 for (const p of PDV) { const la = +p.la, lo = +p.lo; if (!la || !lo || Math.abs(la) > 90) continue; if (p.cnpj) geoC[p.cnpj] = [r4(la), r4(lo)]; geoN[chave(p.nome)] = [r4(la), r4(lo)]; }
 function r4(x) { return Math.round(x * 1e4) / 1e4; }
-const geoL = (cnpj, nome) => geoC[cnpj] || geoN[chave(nome)] || null;
+const geoL = (cnpj, nome) => geoN[chave(nome)] || geoC[cnpj] || null;
 
 // ---------- VIS (tempo em loja) e DEM
 const durA = v => { const a = toMin(v.cia), b = toMin(v.coa); if (a != null && b != null && b > a) return [b - a, v.cia, v.coa]; const c = toMin(v.ci), e = toMin(v.co); return c != null && e != null && e > c ? [e - c, v.ci, v.co] : null; };
@@ -161,11 +163,11 @@ const pIdx = Object.fromEntries(PRO.map((p, i) => [p[0], i]));
 const RL = {}; // lojas do roteiro por CNPJ
 for (const r of ROT) {
   const k = r.cnpj || chave(r.loja);
-  const l = (RL[k] ||= { cnpj: r.cnpj, loja: r.loja, cidade: r.cidade, bairro: r.bairro, setores: new Set(), donos: new Set(), vaga: false, dias: new Set() });
+  const l = (RL[k] ||= { cnpj: r.cnpj, cj: r.cj, loja: r.loja, cidade: r.cidade, bairro: r.bairro, setores: new Set(), donos: new Set(), vaga: false, dias: new Set() });
   if (r.setor && (r.ativo !== false || contratar(r.nome))) l.setores.add(r.setor); if (contratar(r.nome)) { l.vaga = true; if (!r.setor) l.setores.add(String(r.nome).replace(/^CONTRATAR\s*-\s*/i, "")); } else if (r.ativo !== false) l.donos.add(r.nome); /* linha antiga de quem saiu não conta como dono */
   const di = diaIdx(r.dia); if (di != null) l.dias.add(di);
 }
-const lojasRot = Object.values(RL).map(l => ({ ...l, geo: geoL(l.cnpj, l.loja), setor: [...l.setores][0] || "" }));
+const lojasRot = Object.values(RL).map(l => ({ ...l, geo: geoL(l.cj, l.loja), setor: [...l.setores][0] || "" }));
 const BUS = { PRO, LJ: lojasRot.map(l => [semUF(l.loja), titulo(semAc(l.cidade || "")), UF, setorCurto(l.setor), [...l.donos][0] || (l.vaga ? "CONTRATAR" : ""), l.geo ? [...l.geo, 0] : null, [...l.donos].map(n => pIdx[n]).filter(x => x != null), titulo(l.bairro || ""), [...l.dias].sort((a, b) => a - b).join("")]) };
 
 // ---------- L7D (lojas há mais de 7 dias sem visita completa)

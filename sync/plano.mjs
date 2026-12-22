@@ -57,12 +57,18 @@ const vis = await q(`select user_id, colaborador_nome nome, setor, colaborador_p
   visita_status st, visita_fora_roteiro fora, nullif(visita_check_in_manual,'') ci, nullif(visita_check_out_manual,'') co, nullif(visita_check_in_automatico,'') cia, visita_justificativa_motivo motivo
   from public.pdvq_visitas where ambiente_nome='DUCOCO' and visita_data=$1::date and pdv_uf_sigla = any($2) and colaborador_nome not ilike 'CONTRATAR%'
   order by colaborador_nome, nullif(visita_check_in_manual,'') nulls last`, [hoje, UFS]);
-const cnpjs = [...new Set(vis.map(v => v.cnpj).filter(Boolean))];
-const tip = Object.fromEntries((await q(`select pdv_cnpj c, round(percentile_cont(0.5) within group (order by extract(epoch from visita_tempo_loja_manual::interval)/60)) m
-  from public.pdvq_visitas where ambiente_nome='DUCOCO' and visita_status='Completa' and pdv_cnpj = any($1) and visita_data between $2::date - 30 and $2::date - 1
-  and visita_tempo_loja_manual ~ '^\\d+:\\d\\d' and visita_tempo_loja_manual::interval > interval '0' group by 1`, [cnpjs, hoje])).map(r => [r.c, +r.m]));
-const geo = Object.fromEntries((await q(`select cnpj, max(latitude) la, max(longitude) lo from public.pdvq_base_pdvs where cnpj = any($1) group by 1`, [cnpjs]))
-  .filter(r => +r.la && +r.lo).map(r => [r.cnpj, [+r.la, +r.lo]]));
+// loja identificada pelo NOME (22/12/2026): o campo cnpj passa a guardar a chave do nome; o CNPJ real fica em cj só para achar a coordenada
+for (const v of vis) { v.cj = v.cnpj; v.cnpj = chave(v.loja); }
+const lojasN = [...new Set(vis.map(v => v.loja).filter(Boolean))], cjs = [...new Set(vis.map(v => v.cj).filter(Boolean))];
+const tip = Object.fromEntries((await q(`select pdv_nome c, round(percentile_cont(0.5) within group (order by extract(epoch from visita_tempo_loja_manual::interval)/60)) m
+  from public.pdvq_visitas where ambiente_nome='DUCOCO' and visita_status='Completa' and pdv_nome = any($1) and visita_data between $2::date - 30 and $2::date - 1
+  and visita_tempo_loja_manual ~ '^\\d+:\\d\\d' and visita_tempo_loja_manual::interval > interval '0' group by 1`, [lojasN, hoje])).map(r => [chave(r.c), +r.m]));
+// coordenada pelo nome da loja (cadastro de PDVs); o CNPJ só ajuda quando o nome do cadastro é diferente
+const geo = {};
+{ const rows = (await q(`select nome, cnpj, latitude la, longitude lo from public.pdvq_base_pdvs where uf::text = any($1)`, [UFS])).filter(r => +r.la && +r.lo);
+  const porCj = Object.fromEntries(rows.filter(r => r.cnpj).map(r => [r.cnpj, [+r.la, +r.lo]]));
+  for (const r of rows) geo[chave(r.nome)] ||= [+r.la, +r.lo];
+  for (const v of vis) if (!geo[v.cnpj] && porCj[v.cj]) geo[v.cnpj] = porCj[v.cj]; }
 const nomes = [...new Set(vis.map(v => v.nome))];
 const cad = Object.fromEntries((await q(`select nome, max(celular) cel, max(setor) setor from public.pdvq_base_promotores where ambiente='DUCOCO' and nome = any($1) group by 1`, [nomes])).map(r => [r.nome, r]));
 await db.query("rollback"); await db.end();
