@@ -1,0 +1,6 @@
+node_modules/
+.firebase/
+*-firebase-adminsdk-*.json
+.env
+sync/mapas.json
+sync/semear-dados.json

@@ -1,0 +1,55 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Com login (decisão de 22/12/2026): só entra quem confirmou o e-mail e está na lista de acesso.
+    // A lista fica na coleção "acesso" (um documento por e-mail), editada no console do Firebase.
+    function liberado() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/acesso/$(request.auth.token.email));
+    }
+
+    // Lista de acesso: cada pessoa só vê o próprio registro; ninguém grava pelo painel.
+    match /acesso/{email} {
+      allow read: if request.auth != null && request.auth.token.email == email;
+      allow write: if false;
+    }
+
+    // Dados vindos da Rock-at: quem grava é a tarefa do GitHub (conta de serviço).
+    match /painel/{doc=**} {
+      allow read: if liberado();
+      allow write: if false;
+    }
+
+    // Planilha de vagas: quem tem acesso carrega pelo painel e passa a valer para todos.
+    match /painel/vagas {
+      allow write: if liberado()
+        && request.resource.data.keys().hasOnly(['lida_em', 'por', 'dados'])
+        && request.resource.data.dados is string && request.resource.data.dados.size() < 900000;
+    }
+
+    // Fichas da Consulta de loja.
+    match /lojas/{id} {
+      allow read: if liberado();
+      allow write: if false;
+    }
+
+    // Contatos editáveis dos promotores (WhatsApp corrigido à mão).
+    match /promotor_contato/{id} {
+      allow read: if liberado();
+      allow write: if liberado()
+        && request.resource.data.keys().hasOnly(['user_id', 'nome', 'whatsapp', 'obs', 'atualizado_em'])
+        && (request.resource.data.whatsapp == null || (request.resource.data.whatsapp is string && request.resource.data.whatsapp.size() <= 20))
+        && (request.resource.data.obs == null || (request.resource.data.obs is string && request.resource.data.obs.size() <= 300));
+    }
+
+    // Chave do botão Atualizar.
+    match /config/{doc} {
+      allow read, write: if liberado();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
