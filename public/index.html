@@ -1872,11 +1872,13 @@ const BUS=(window.__BASE&&window.__BASE.BUS)||{"PRO":[],"LJ":[]};
 const NN=x=>String(x||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toUpperCase().trim();
 const hav=(a,b)=>{if(!a||!b)return null;const R=6371,r=Math.PI/180,x=Math.sin((b[0]-a[0])*r/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin((b[1]-a[1])*r/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
 function stHoje(n){const t=NN(n).split(" "),m=P.find(p=>{const q=NN(p.n).split(" ");return q[0]===t[0]&&(q.length<2||t.includes(q[q.length-1]))});const cd=D.CEDO.find(c=>{const q=NN(c[0]).split(" ");return q[0]===t[0]&&(q.length<2||t.includes(q[q.length-1]))});
- if(cd)return {k:"g",t:"livre hoje desde "+cd[1]};if(!m)return null;if(m.sc)return {k:"r",t:"sem check-in hoje"};if(m.fal)return {k:"r",t:"falta hoje"};if(m.saldo<0)return {k:"r",t:"rota estourada hoje"};if(m.saldo<=30)return {k:"a",t:"no limite hoje"};return {k:"g",t:"com tempo sobrando hoje"}}
+ if(cd)return {k:"g",t:"livre hoje desde "+cd[1]};if(!m)return null;if(m.sc)return {k:"r",t:"sem check-in hoje"};if(m.fal)return isFolga(m.fal)?{k:"r",t:"de folga hoje",off:1}:{k:"r",t:"ausente hoje",off:1};if(m.saldo<0)return {k:"r",t:"rota estourada hoje"};if(m.saldo<=30)return {k:"a",t:"no limite hoje"};return {k:"g",t:"com tempo sobrando hoje"}}
 /* de folga hoje: não aparece como sugestão de cobertura.
    Com a leitura de hoje: quem não tem agenda hoje na Rock-at. Sem a leitura de hoje: dia de folga na escala. */
+/* folga = dia livre programado; ausência = falta, atestado e afins (motivo da justificativa na Rock-at) */
+function isFolga(m){return /folga|feriado|f[ée]rias|day ?off|compensa/i.test(String(m||""))}
 function offHoje(n,s){const h=new Date(),di=(h.getDay()+6)%7,hj=String(h.getDate()).padStart(2,"0")+"/"+String(h.getMonth()+1).padStart(2,"0")+"/"+h.getFullYear();
- if(stHoje(n))return false;
+ {const st=stHoje(n);if(st)return !!st.off}
  if(String(D.dia||"").startsWith(hj)&&P.length)return true;
  if(!s){const k=NN(n),pr=BUS.PRO.find(p=>NN(p[0])===k);s=pr?pr[1]:""}
  const ft=+((/FT\s*-\s*(\d+)/i.exec(s||"")||[])[1]||0);if(!ft)return di===6;
@@ -2022,13 +2024,17 @@ var QALL=false,QF="";var render=function(){
  </article>`}).join("")+(Q.length>6?`<button class="qmore" id="qmore">${QALL?"Mostrar só os 6 primeiros":"Ver todos os "+Q.length+" casos"}</button>`:"")||'<div class="empty">Nenhum caso para agir nesta UF.</div>';
  {const b=document.getElementById("qmore");if(b)b.onclick=()=>{QALL=!QALL;render()}}
  // Presença
- const sem=L.filter(p=>p.sc),fal=L.filter(p=>p.fal);
+ const sem=L.filter(p=>p.sc),fal=L.filter(p=>p.fal),aus=fal.filter(p=>!isFolga(p.fal)),fol=fal.filter(p=>isFolga(p.fal));
+ const frc=(p,c)=>`<div class="frc" style="border-left-color:${c}"><div class="frt"><div><b>${esc(full(p.n))}</b><small>${esc(p.s)} · ${p.t?esc(p.t):"sem telefone"} · ${esc(p.fal)}</small></div><b style="color:${c}">${p.cob} ${pl(p.cob,"loja","lojas")}</b></div><button class="cbv" data-q="${esc(p.s)}">Ver quem pode cobrir ↗</button></div>`;
  $("#b1").textContent=sem.length+fal.length;
  $("#pres").innerHTML=lojas7()+`<div class="two"><div class="panel"><div class="ph"><h2>Sem check-in: ausência não confirmada</h2><span>${sem.length} promotores</span></div>
  ${sem.length?`<table class="stack"><thead><tr><th>Promotor</th><th class="n">Lojas</th><th class="n">Saldo</th><th>Decisão</th></tr></thead><tbody>${sem.map(p=>`<tr><td><b>${esc(full(p.n))}</b><br><span class="note">${esc(p.s)} · ${p.t?esc(p.t):"sem telefone"}</span><br><button class="pko" data-n="${esc(p.n)}" aria-haspopup="dialog">Ver lojas (${lojasDe(p).R.length||p.pv}) <i>↗</i></button></td><td class="n">${p.pv}</td><td class="n neg">${hm(p.saldo)}</td><td>${p.saldo<0?'<span class="tg" style="--c:var(--rd)">acionar cobertura se não houver resposta</span>':'<span class="tg" style="--c:var(--am)">aguardar contato</span>'}</td></tr>`).join("")}</tbody></table>`:'<div class="empty">Todos fizeram check-in.</div>'}
  <p class="note">Só vira falta depois do contato com o promotor. Se ele estiver na loja, orientar o ajuste do registro (pode ser falha de sincronização).</p></div>
- <div class="panel"><div class="ph"><h2>Falta registrada e cobertura</h2><span>${fal.length} ${pl(fal.length,"promotor","promotores")} · raio de 10 km</span></div>
- <div class="fr2">${fal.length?fal.map(p=>`<div class="frc"><div class="frt"><div><b>${esc(full(p.n))}</b><small>${esc(p.s)} · ${p.t?esc(p.t):"sem telefone"} · ${esc(p.fal)}</small></div><b class="neg">${p.cob} ${pl(p.cob,"loja","lojas")}</b></div><button class="cbv" data-q="${esc(p.s)}">Ver quem pode cobrir ↗</button></div>`).join(""):'<div class="empty">Nenhuma falta registrada.</div>'}</div>
+ <div class="panel"><div class="ph"><h2>Ausências e folgas de hoje</h2><span>${aus.length} ${pl(aus.length,"ausência","ausências")} · ${fol.length} ${pl(fol.length,"folga","folgas")} · raio de 10 km</span></div>
+ <h5 class="frh" style="margin:4px 0 8px;font-size:12.5px;color:var(--rd)">Ausência · falta, atestado e afins <span class="note" style="font-weight:400">(não programada: priorizar cobertura)</span></h5>
+ <div class="fr2">${aus.length?aus.map(p=>frc(p,"var(--rd)")).join(""):'<div class="empty">Nenhuma ausência registrada hoje.</div>'}</div>
+ <h5 class="frh" style="margin:14px 0 8px;font-size:12.5px;color:var(--am)">Folga · dia livre programado <span class="note" style="font-weight:400">(as visitas do dia ficam sem promotor)</span></h5>
+ <div class="fr2">${fol.length?fol.map(p=>frc(p,"var(--am)")).join(""):'<div class="empty">Ninguém de folga com visita no roteiro hoje.</div>'}</div>
  <div class="frb"><b style="font-size:13.5px">Buscar cobertura para outra loja ou setor</b><small class="note" style="display:block">Quem está mais perto, pela casa e pela rota, até 10 km.</small><div class="frs"><input id="cbq2" placeholder="Ex.: Assaí Mooca ou SP - FT - 13" autocomplete="off" spellcheck="false"><button class="cta" id="cbg2">Buscar</button></div></div>
  <p class="note">Antes de confirmar a troca, verificar o impacto na rota de quem assumirá.</p></div></div>`;
  document.querySelectorAll(".cbv[data-q]").forEach(b=>b.onclick=()=>cobBusca(b.dataset.q));vagRender();prmRender();radRender();escRender();rupRender();{const b=document.getElementById("limopen");if(b)b.onclick=limView;const t=document.getElementById("limtab");if(t)t.innerHTML=limTab()}
