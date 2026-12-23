@@ -94,6 +94,16 @@ jobs:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
+      - name: Escala 5x2 (hora cheia e botão)
+        if: steps.quando.outputs.tudo == '1' || steps.quando.outputs.hora == '1'
+        working-directory: sync
+        continue-on-error: true
+        run: node escala.mjs
+        env:
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
       - name: Consulta de loja (hora cheia e botão)
         if: steps.quando.outputs.tudo == '1' || steps.quando.outputs.hora == '1'
         working-directory: sync
