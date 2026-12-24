@@ -1745,15 +1745,15 @@ function escHoje(){
   else if(esc_){
    if(af){lv="r";st=`Escalado hoje, mas está afastado na Rock-at (${tc(af[2])})`}
    else if(p&&p.fal){const tp=ausTipo(p.fal);lv=tp==="fo"?"a":"r";st=tp==="fo"?"Escalado hoje, mas a Rock-at registrou folga":`Escalado hoje, mas com ${AUSN[tp].toLowerCase()} na Rock-at`}
-   else if(!p){lv=lidoHoje?"r":"m";st=lidoHoje?"Escalado hoje, mas sem visita no roteiro da Rock-at":"Escalado hoje · aguardando a leitura do dia"}
+   else if(!p){lv=lidoHoje?"r":"m";st=lidoHoje?"Escalado hoje, mas sem visita no roteiro da Rock-at no nome dele: conferir se o setor ainda está como vaga (CONTRATAR) ou sem roteiro":"Escalado hoje · aguardando a leitura do dia"}
    else if(p.sc){lv="a";st=`Escalado · sem check-in ainda (${p.pv} ${pl(p.pv,"loja","lojas")} no roteiro)`}
    else{lv="g";st=`Em campo · ${mov}/${p.pv} lojas (feitas + em andamento)`}
   }else{
    if(p&&!p.fal&&mov){lv="a";st=`Era pra estar de folga, mas está trabalhando hoje (${mov}/${p.pv} lojas)`}
    else if(p&&!p.fal&&pend){lv="r";st=`Era pra estar de folga, mas tem ${pend} ${pl(pend,"visita pendente","visitas pendentes")} hoje na Rock-at`}
-   else if(af){lv="g";st=`De folga hoje e afastado na Rock-at (${tc(af[2])})`}
+   else if(af){lv="g";st=isFolga(af[2])?"De folga · confirmada na Rock-at (folga lançada)":`De folga hoje e afastado na Rock-at (${tc(af[2])})`}
    else if(p&&p.fal){const tp=ausTipo(p.fal);lv="g";st=tp==="fo"?"De folga · confirmada na Rock-at (folga justificada)":`De folga · visitas justificadas na Rock-at (${AUSN[tp].toLowerCase()})`}
-   else{lv=lidoHoje?"g":"m";st=lidoHoje?"De folga · sem visita hoje na Rock-at":"De folga · aguardando a leitura do dia"}
+   else{lv=lidoHoje?"a":"m";st=lidoHoje?"De folga na escala e sem visita hoje, mas a folga não está lançada na Rock-at":"De folga · aguardando a leitura do dia"}
   }
   return {x,esc_,lv,st}});
  const bad=R.filter(r=>r.lv==="r"||r.lv==="a").sort((a,b)=>(a.lv==="r"?0:1)-(b.lv==="r"?0:1)),ok=R.filter(r=>r.lv==="g"||r.lv==="m"),nE=R.filter(r=>r.esc_).length;
