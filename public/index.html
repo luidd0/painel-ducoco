@@ -3061,8 +3061,8 @@ function cab(view){const m=A.meta,per=`${dBR(D7[0])} a ${dBR(D7.at(-1))}/${D7.at
  setTimeout(()=>{const pp=document.querySelector(".ttl .per");if(pp)pp.innerHTML=txtPer},0);
  return `<div class="co-hd"><div class="per">Últimos 7 dias contra os 7 anteriores · jornada 07h, tolerância 07:40</div>
  <nav class="co-seg" aria-label="Telas de check-in e check-out">${seg.map(([k,h,t])=>`<a href="${h}" class="${k===view?"co-on":""}" ${k===view?'aria-current="page"':""}>${t}</a>`).join("")}</nav></div>
- ${ia.ativa?(ia.book?"":`<div class="co-note"><b>IA das fotos ligada com padrão provisório.</b> Quando o book de fotos boas chegar, a IA passa a comparar com ele. Você pode marcar Correta/Incorreta em qualquer foto: a sua marcação vale sobre a da IA.</div>`)
-  :`<div class="co-note"><b>IA das fotos ainda não ligada.</b> Enquanto isso, só foto escura, tapada ou tremida é pega sozinha; as demais ficam "a revisar". Marque Correta/Incorreta direto nas fotos: vale na hora para todos.</div>`}
+ ${ia.ativa?`<div class="co-note"><b>IA gratuita ligada</b> (código aberto, roda no próprio GitHub, sem custo): cada foto é comparada com o book de fotos boas — fachada da loja vista de fora, com o letreiro.${ia.erro?` Último aviso: ${esc(ia.erro)}.`:""} A sua marcação Correta/Incorreta vale sobre a da IA.</div>`
+  :`<div class="co-note"><b>IA das fotos aguardando o padrão.</b> Enquanto isso, só foto escura, tapada ou tremida é pega sozinha; as demais ficam "a revisar". Marque Correta/Incorreta direto nas fotos: vale na hora para todos.</div>`}
  <div class="co-kp">
  <div class="co-k r"><small>Fotos incorretas</small><b>${a.ferr} <em>de ${a.ft-a.faus} (${pa}%)</em></b>${cmp(pa,pb,`${b.ferr} de ${b.ft-b.faus} (${pb}%)`)}<div class="cmp">${a.frev} a revisar · ${a.fok} corretas</div></div>
  <div class="co-k r"><small>Sem foto · crítico</small><b>${a.faus} <em>${pl(a.faus,"foto","fotos")}</em></b>${cmp(a.faus,b.faus,`${b.faus}`)}<div class="cmp">aguardando sincronização não conta</div></div>
