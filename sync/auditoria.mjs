@@ -15,6 +15,12 @@
 //  não acusa o promotor (vira observação).
 //  Fotos: ausente = atenção; escura, cor sólida (lente tapada) ou tremida = errada (análise automática da imagem);
 //  o restante fica "a revisar" (chão, céu, carro e afins só a revisão humana pega).
+// Duas auditorias separadas na mesma leitura:
+//  GPS (onde a pessoa estava): latitude do check-in x loja, entrada/saída automática, tempo pelo GPS, GPS fixo, remoto, cadastro.
+//  Check-in e check-out (como marcou): horários x jornada (atraso após 07:40; saída 30+ min antes do fim: 16h, sáb 11h),
+//   sequência do dia com o deslocamento entre lojas (coordenadas do cadastro): check-in antes de fechar a anterior,
+//   check-out e check-in no mesmo minuto em lojas distantes, deslocamento impossível (>80 km/h), visita curta (<20 min),
+//   visita sem check-out, marcação fora do horário, e as fotos de check-in/out.
 // Lojas são identificadas pelo NOME.
 import pg from "pg";
 import sharp from "sharp";
@@ -132,23 +138,39 @@ const out = V.map(v => {
   if (v.g.la != null && v.g.dec >= 10 && cnt[v.nome + "|" + v.g.txt] >= 3) add(3, "coord_identica", `Coordenada idêntica repetida em ${cnt[v.nome + "|" + v.g.txt]} check-ins: GPS fixo/falso`);
   if (dAqui != null && dAqui > 2000 && !cad) { const o = V.filter(x => x !== v && x.nome === v.nome && x.k !== v.k && (x.dci ?? x.dmin) > 2000 && x.g.la != null && Math.abs(x.g.la - v.g.la) * 111320 <= 150 && (x.g.lo == null || v.g.lo == null || hv(x.g.la, x.g.lo, v.g.la, v.g.lo) <= 300)).length;
     if (o) add(3, "remoto_recorrente", `Check-in a ${v.dci != null ? "" : "no mínimo "}${fm(dAqui)} da loja, do mesmo ponto (latitude) usado em ${o} check-in(s) de outras lojas (confirmar endereço da loja)`); }
+  // ---------- check-in e check-out ----------
+  const ci = min(v.ci), co = min(v.co), dow = new Date(v.d + "T12:00:00Z").getUTCDay(), fimJ = dow === 6 ? 11 * 60 : 16 * 60;
+  const dia = porDia[v.nome + "|" + v.d], ult = dia[dia.length - 1] === v;
+  if (v.ordem === 1 && ci != null && ci > 7 * 60 + 40) add(1, "cc_atraso", `1º check-in do dia às ${hm(v.ci)} (jornada 07h, tolerância 07:40)`);
+  if (ult && co != null && co < fimJ - 30 && v.d < hoje) add(1, "cc_saida_cedo", `Último check-out do dia às ${hm(v.co)} (jornada até ${fimJ / 60}h)`);
+  if (ci != null && (ci < 6 * 60 || ci > 18 * 60)) add(1, "cc_horario", `Check-in fora do horário (${hm(v.ci)})`);
+  if (ci != null && co != null && co - ci < 20 && co >= ci) add(2, "cc_curta", `Visita de ${Math.round(co - ci)} min`);
+  if (!v.co && v.d < hoje) add(2, "cc_sem_checkout", "Visita sem check-out");
+  if (v.ant) { const ca = min(v.ant.co), gap = ci != null && ca != null ? ci - ca : null;
+    const dl = v.ant.p.la != null && v.p.la != null && v.ant.p.lo != null && v.p.lo != null ? hv(v.ant.p.la, v.ant.p.lo, v.p.la, v.p.lo) : null;
+    if (ca == null && v.ant.ci) add(3, "cc_sobreposta", `Check-in feito com a visita anterior (${v.ant.loja.replace(/ - SP$/, "")}) ainda aberta`);
+    else if (gap != null && gap < -1) add(3, "cc_sobreposta", `Check-in ${Math.round(-gap)} min antes do check-out da visita anterior (${v.ant.loja.replace(/ - SP$/, "")})`);
+    else if (gap != null && dl != null && dl > 1000 && gap <= 2) add(3, "cc_mesmo_minuto", `Check-out em ${v.ant.loja.replace(/ - SP$/, "")} e check-in aqui ${gap <= 0 ? "no mesmo minuto" : "em " + Math.round(gap) + " min"}, com ${fm(dl)} entre as lojas`);
+    else if (gap != null && dl != null && dl > 2000 && dl / 1000 / (gap / 60) > 80) add(3, "cc_deslocamento", `${fm(dl)} entre as lojas em ${Math.round(gap)} min (${Math.round(dl / 1000 / (gap / 60))} km/h): deslocamento impossível`);
+    v.desl = dl != null && gap != null ? { km: +(dl / 1000).toFixed(1), min: Math.round(gap) } : null; }
   const fotos = { in: fotoSt(v.fci), out: completa || v.co ? fotoSt(v.fco) : null };
   for (const [k, n] of [["in", "check-in"], ["out", "check-out"]]) { const f = fotos[k]; if (!f) continue;
-    if (f.st === "ausente") add(2, `foto_${k}_ausente`, `Sem foto de ${n}`); else if (f.st === "erro") add(2, `foto_${k}_erro`, `Foto de ${n}: ${f.mot.toLowerCase()}`); }
+    if (f.st === "ausente") add(2, `cc_foto_${k}_ausente`, `Sem foto de ${n}`); else if (f.st === "erro") add(2, `cc_foto_${k}_erro`, `Foto de ${n}: ${f.mot.toLowerCase()}`); }
   A.sort((a, b) => b[0] - a[0]);
-  const g = A.length ? A[0][0] : 0;
+  const g = A.length ? A[0][0] : 0, gx = f => Math.max(0, ...A.filter(a => f(a[1])).map(a => a[0])), cc = c => c.startsWith("cc_");
   return { id: v.id, d: v.d, nome: v.nome, setor: v.setor || "", sup: v.sup || "", loja: v.loja, cid: v.cidade || "", ordem: v.ordem, st: v.st, fora: v.fora,
     ci: hm(v.ci), co: hm(v.co), cia: hm(v.cia), coa: hm(v.coa), tlm: hm(v.tlm), tla: hm(v.tla), dci: v.dci, dmin: v.dmin, fx, gps: v.g.lo != null ? [+v.g.la.toFixed(6), +v.g.lo.toFixed(6)] : null, lat: v.g.la != null ? +v.g.la.toFixed(6) : null,
-    pdv: v.p.la != null ? [v.p.la, v.p.lo] : null, ender: [v.ender, v.num, v.bairro, v.cep].filter(Boolean).join(", "), fotos, g: G[g], al: A.map(([a, c, t]) => ({ g: G[a], c, t })) };
+    pdv: v.p.la != null ? [v.p.la, v.p.lo] : null, ender: [v.ender, v.num, v.bairro, v.cep].filter(Boolean).join(", "), fotos, desl: v.desl || null, g: G[g], gg: G[gx(c => !cc(c))], gc: G[gx(cc)], al: A.map(([a, c, t]) => ({ g: G[a], c, t, a: cc(c) ? "cc" : "gps" })) };
 });
 
-const meta = { ini, fim: hoje, lida_em: new Date().toISOString(), raio: { dentro: R_DENTRO, cinza: R_CINZA }, visitas: out.length,
+const meta = { ini, fim: hoje, lida_em: new Date().toISOString(), raio: { dentro: R_DENTRO, cinza: R_CINZA }, visitas: out.length, versao_regras: 2,
   formato_gps: fmt, fotos_analisadas_agora: feitas, fotos_pendentes: Math.max(0, urls.length - feitas), versao: 1 };
 const resumo = `auditoria GPS: ${out.length} visitas (${ini} a ${hoje}) · ` + G.map(g => `${g} ${out.filter(o => o.g === g).length}`).join(" · ") +
   ` · coordenada do check-in: ${fmt.dois} lat+lng, ${fmt.so_lat} só latitude, ${fmt.vazio} vazias · fotos analisadas agora ${feitas}, pendentes ${meta.fotos_pendentes}` +
   `\nalertas: ` + Object.entries(out.flatMap(o => o.al.map(a => a.c)).reduce((o, c) => (o[c] = (o[c] || 0) + 1, o), {})).sort((a, b) => b[1] - a[1]).map(([c, n]) => c + " " + n).join(" · ") +
   `\ncampos: entrada automática ${V.filter(v => v.cia).length}/${V.length} · saída automática ${V.filter(v => v.coa).length}/${V.filter(v => v.co).length} · tempo automático ${V.filter(v => v.tla).length} · tipo de check-in: ` +
   Object.entries(V.reduce((o, v) => (o[String(v.tipo)] = (o[String(v.tipo)] || 0) + 1, o), {})).map(([t, n]) => t + " " + n).join(", ") +
+  `\nGPS: ` + G.map(g => `${g} ${out.filter(o => o.gg === g).length}`).join(" · ") + ` | check-in/out: ` + G.map(g => `${g} ${out.filter(o => o.gc === g).length}`).join(" · ") +
   ` · status: ` + Object.entries(V.reduce((o, v) => (o[String(v.st)] = (o[String(v.st)] || 0) + 1, o), {})).map(([t, n]) => t + " " + n).join(", ") +
   ` · fotos erradas (auto) ${Object.values(C).filter(f => !f.e && (f.l < 35 || f.s < 14 || f.b < 60)).length}/${Object.keys(C).length}`;
 console.log(resumo);
