@@ -30,7 +30,7 @@ import sharp from "sharp";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 
-const UF = "SP", DIAS = 14, R_DENTRO = 200, R_CINZA = 500, MAX_FOTOS_POR_RODADA = 160, MAX_IA_POR_RODADA = 60, IA_MODELO = "CLIP ViT-B/32 (gratuita)";
+const UF = "SP", DIAS = 14, R_DENTRO = 200, R_CINZA = 500, MAX_FOTOS_POR_RODADA = 160, MAX_IA_POR_RODADA = 80, IA_MODELO = "CLIP ViT-B/32 (gratuita)";
 const semAc = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const chave = s => semAc(s).toUpperCase().replace(/\s+-\s+(SP|PR|SC|RS|RJ|MG)\s*$/, "").replace(/\s+/g, " ").trim();
 const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
@@ -107,7 +107,8 @@ if (IA_ATIVA) {
     const { env, AutoProcessor, CLIPVisionModelWithProjection, RawImage } = await import("@huggingface/transformers");
     env.cacheDir = new URL("./.modelos", import.meta.url).pathname;
     const f32 = b => { const x = Buffer.from(b, "base64"); return new Float32Array(x.buffer, x.byteOffset, x.length / 4); };
-    const D = PAD.dim, fb = f32(PAD.book), ft = f32(PAD.txt);
+    const D = PAD.dim, fb = f32(PAD.book), ft = f32(PAD.txt), fn = PAD.neg ? f32(PAD.neg) : new Float32Array(0);
+    const NG = Array.from({ length: fn.length / D }, (_, i) => fn.subarray(i * D, (i + 1) * D));
     const BK = Array.from({ length: fb.length / D }, (_, i) => fb.subarray(i * D, (i + 1) * D)), TX = Array.from({ length: ft.length / D }, (_, i) => ft.subarray(i * D, (i + 1) * D));
     const ROT = PAD.rotulos, LIM = PAD.limite;
     const proc = await AutoProcessor.from_pretrained(PAD.modelo), vis = await CLIPVisionModelWithProjection.from_pretrained(PAD.modelo, { dtype: PAD.dtype || "q8" });
@@ -120,9 +121,11 @@ if (IA_ATIVA) {
       const en = Float32Array.from(e, x => x / n);
       const lg = TX.map(t => 100 * dot(en, t)), m = Math.max(...lg), ex = lg.map(x => Math.exp(x - m)), S = ex.reduce((a, b) => a + b, 0), pr = ex.map(x => x / S);
       const pok = ROT.reduce((a, r, i) => a + (r[0] === "ok" ? pr[i] : 0), 0); let bi = -1, bp = -1; ROT.forEach((r, i) => { if (r[0] !== "ok" && pr[i] > bp) { bp = pr[i]; bi = i; } });
-      let knn = -1; for (const b of BK) knn = Math.max(knn, dot(en, b));
-      const ok = pok >= LIM.pok || knn >= LIM.knn;
-      return { ok, mot: ok ? "parece fachada da loja" : "parece " + ROT[bi][1], p: +pok.toFixed(2), k: +knn.toFixed(3), v: PADV };
+      let kp = -1; for (const b of BK) kp = Math.max(kp, dot(en, b));
+      let kn = 0; if (NG.length) { kn = -1; for (const b of NG) kn = Math.max(kn, dot(en, b)); }
+      // v2 (book + suas marcações): peso × (P(letreiro) − 0,5) + (semelhança com as boas − com as ruins) > corte
+      const ok = LIM.modo === "v2" ? LIM.a * (pok - 0.5) + (kp - kn) > LIM.t : (pok >= LIM.pok || kp >= LIM.knn);
+      return { ok, mot: ok ? "letreiro/fachada da loja" : "parece " + ROT[bi][1], v: PADV };
     };
     const autoErr = f => f && !f.e && (f.l < 35 || f.s < 14 || f.b < 60);
     const fa = Object.keys(tipoUrl).filter(u => C[u] && !C[u].e && !autoErr(C[u]) && (!C[u].ia || C[u].ia.v !== PADV) && (diaUrl[u] || "") >= ini7)
