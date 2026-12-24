@@ -23,7 +23,7 @@ const srv = http.createServer((q, r) => {
   r.writeHead(200, { "content-type": TIPOS[path.extname(f)] || "application/octet-stream" }); fs.createReadStream(f).pipe(r);
 }).listen(8765);
 
-const TELAS = ["inicio", "radar", "kanban", "presenca", "rota", "previsto", "comunicacao", "ontem", "ontem-auditoria", "ruptura", "ruptura-lojas", "ruptura-produtos", "promotores", "promotores-contatos", "escala", "escala-promotores", "vagas", "vagas-abertas", "vagas-rota", "como-ler"];
+const TELAS = ["inicio", "radar", "kanban", "presenca", "rota", "previsto", "comunicacao", "ontem", "ontem-auditoria", "ruptura", "ruptura-lojas", "ruptura-produtos", "promotores", "promotores-contatos", "auditoria-gps", "auditoria-checkin", "escala", "escala-promotores", "vagas", "vagas-abertas", "vagas-rota", "como-ler"];
 const CENARIOS = [
   { nome: "dados reais", bloquear: false },
   { nome: "banco fora do ar", bloquear: true },
@@ -35,7 +35,7 @@ let DOCS = null;
 if (process.env.FIREBASE_SERVICE_ACCOUNT) {
   initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
   const db = getFirestore(); DOCS = {};
-  for (const p of ["painel/historico", "painel/bases", "painel/leitura_dash", "painel/vagas", "painel/escala"]) {
+  for (const p of ["painel/historico", "painel/bases", "painel/leitura_dash", "painel/vagas", "painel/escala", "painel/auditoria_gps"]) {
     const s = await db.doc(p).get(); DOCS[p] = s.exists ? JSON.parse(s.data().dados) : null;
   }
   const n = (await db.doc("painel/bases").get()).exists ? (DOCS["painel/bases"].LOJn || 0) : 0;
