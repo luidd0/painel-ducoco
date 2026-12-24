@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Auditoria GPS · Ducoco</title>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Auditoria GPS x atuação em loja. Mesma identidade do painel (variáveis e tema escuro/claro em localStorage.t).
+   Dados: Firestore painel/auditoria_gps (gravado por sync/auditoria.mjs). Sem sombreado/brilho colorido. */
+:root{--bg:#141416;--pn:#1e1e21;--pn2:#26262a;--ln:#323238;--ink:#efefef;--mu:#9c9ca5;--gd:#d9a845;--gdb:#3a2f17;--rd:#f0675a;--rdb:#3b201d;--am:#e9a63a;--amb:#3a2c15;--gn:#53c27f;--gnb:#1c3224;--bl:#6fa8ea;--blb:#1c2a3b;--mapa:#18181b}
+:root[data-theme=light]{--bg:#f3f2ee;--pn:#fff;--pn2:#f7f6f2;--ln:#e3e1d9;--ink:#1b1b1d;--mu:#68686f;--gd:#a6761a;--gdb:#f6ecd6;--rd:#c9463a;--rdb:#fbe8e5;--am:#b7771a;--amb:#fbf0dc;--gn:#2b8c52;--gnb:#e3f3e9;--bl:#2f6fb8;--blb:#e4eef9;--mapa:#eef0f2}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Geist,Inter,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+a{color:var(--gd)}
+.top{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--pn) 94%,transparent);border-bottom:1px solid var(--ln)}
+.top .in{max-width:1280px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.top h1{font-size:17px;margin:0;font-weight:700}.top .sub{font-size:12.5px;color:var(--mu)}
+.top .dir{margin-left:auto;display:flex;gap:8px;align-items:center}
+.bt{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:1px solid var(--ln);border-radius:9px;background:var(--pn);color:var(--ink);font:inherit;font-size:13px;text-decoration:none;cursor:pointer}
+.bt:hover{border-color:var(--gd);color:var(--gd)}
+main{max-width:1280px;margin:0 auto;padding:18px 16px 60px}
+h2{font-size:16px;margin:28px 0 4px}.desc{font-size:13px;color:var(--mu);margin:0 0 12px;max-width:90ch}
+.per{color:var(--mu);font-size:13.5px;margin:0 0 14px}.per b{color:var(--ink)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.k{background:var(--pn);border:1px solid var(--ln);border-radius:12px;padding:12px 14px}
+.k span{font-size:12px;color:var(--mu)}.k b{display:block;font-size:28px;line-height:1.15;font-weight:800;color:var(--c,var(--ink))}.k small{font-size:12px;color:var(--mu)}
+.panel{background:var(--pn);border:1px solid var(--ln);border-radius:14px;padding:14px}
+.dias{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.dia .t{display:flex;justify-content:space-between;align-items:baseline;font-size:12.5px;color:var(--mu)}.dia .t b{font-size:20px;color:var(--ink)}
+.bar{display:flex;height:8px;border-radius:5px;overflow:hidden;background:var(--pn2);margin:8px 0 6px}.bar i{display:block;height:100%}
+.cmp{font-size:12px;color:var(--mu)}.cmp b.p{color:var(--rd)}.cmp b.m{color:var(--gn)}
+.grid2{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px}
+svg.raio{width:100%;height:auto;display:block;background:var(--mapa);border-radius:10px}
+.fx{display:flex;gap:10px;padding:10px 12px;border-radius:10px;background:var(--pn2);margin-bottom:8px;font-size:13px}.fx i{width:11px;height:11px;border-radius:50%;flex:none;margin-top:4px}.fx b{display:block}
+.pads{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:10px}
+.pd h3{font-size:14px;margin:0;display:flex;justify-content:space-between;gap:8px}.pd h3 em{font-style:normal;color:var(--rd);white-space:nowrap;font-size:12.5px}
+.pd p{font-size:12.5px;color:var(--mu);margin:6px 0 8px}.pd ul{list-style:none;margin:0;padding:0;font-size:12.5px}
+.pd li{border-top:1px solid var(--ln);padding:6px 0;cursor:pointer}.pd li:hover{color:var(--gd)}.pd li b{font-weight:600}
+.flt{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.flt select,.flt input{min-height:40px;background:var(--pn);color:var(--ink);border:1px solid var(--ln);border-radius:9px;padding:0 10px;font:inherit;font-size:16px}
+@media (min-width:700px){.flt select,.flt input{font-size:13.5px}}
+.flt .n{margin-left:auto;align-self:center;font-size:12.5px;color:var(--mu)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:11.5px;color:var(--mu);font-weight:600;padding:8px;border-bottom:1px solid var(--ln);white-space:nowrap;cursor:pointer}
+td{padding:8px;border-bottom:1px solid var(--ln);vertical-align:middle}
+tr.l{cursor:pointer}tr.l:hover td{background:var(--pn2)}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tg{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.g-critico{background:var(--rdb);color:var(--rd)}.g-atencao{background:var(--amb);color:var(--am)}.g-observacao{background:var(--blb);color:var(--bl)}.g-ok{background:var(--gnb);color:var(--gn)}
+.f-dentro{color:var(--gn)}.f-cinza{color:var(--am)}.f-fora,.f-sem_gps{color:var(--rd)}
+.mini{display:flex;gap:3px;flex-wrap:wrap}.mini i{width:14px;height:7px;border-radius:2px}
+tr.det td{background:var(--pn2);padding:12px}
+.dg{display:grid;grid-template-columns:260px minmax(0,1fr) minmax(0,1fr);gap:14px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12.5px;margin-top:8px}.kv span{color:var(--mu)}
+.al{list-style:none;margin:0;padding:0}.al li{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;padding:4px 0}.al .tg{flex:none}
+.fts{display:flex;gap:10px}.ft{flex:1}.ft .im{aspect-ratio:3/4;border:1px solid var(--ln);border-radius:8px;background:var(--pn);overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--mu);text-align:center;padding:4px}
+.ft img{width:100%;height:100%;object-fit:cover}.ft .cp{font-size:12px;margin-top:4px}
+.nota{font-size:12.5px;color:var(--mu);line-height:1.65}
+.vazio{padding:40px 16px;text-align:center;color:var(--mu)}
+@media (max-width:900px){.grid2,.dg{grid-template-columns:1fr}.esc{display:none}tr.det td{position:sticky;left:0}.dg{width:calc(100vw - 58px)}}
+</style>
+<script src="/__/firebase/10.14.1/firebase-app-compat.js"></script>
+<script src="/__/firebase/10.14.1/firebase-auth-compat.js"></script>
+<script src="/__/firebase/10.14.1/firebase-firestore-compat.js"></script>
+<script src="/__/firebase/init.js"></script>
+</head>
+<body>
+<header class="top"><div class="in">
+ <div><h1>Auditoria GPS x atuação em loja</h1><div class="sub">Ducoco · SP (capital, Grande SP e interior)</div></div>
+ <div class="dir"><a class="bt" href="/#inicio">← Painel</a><button class="bt" id="tema" aria-label="Alternar tema escuro/claro">◐ Tema</button></div>
+</div></header>
+<main id="app"><div class="vazio" id="st">Carregando a auditoria…</div></main>
+<script>
+{
+const $=s=>document.querySelector(s), app=$("#app");
+try{document.documentElement.dataset.theme=localStorage.t||"dark"}catch(e){}
+$("#tema").onclick=()=>{const m=document.documentElement.dataset.theme==="dark"?"light":"dark";document.documentElement.dataset.theme=m;try{localStorage.t=m}catch(e){}};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const G=["critico","atencao","observacao","ok"],GN={critico:"Crítico",atencao:"Atenção",observacao:"Observação",ok:"OK"},GC={critico:"var(--rd)",atencao:"var(--am)",observacao:"var(--bl)",ok:"var(--gn)"};
+const FN={dentro:"dentro",cinza:"zona cinza",fora:"fora",sem_gps:"sem GPS"};
+const AL={ci_fora:"Check-in fora da loja",ci_cinza:"Check-in na zona cinza",ci_sem_gps:"Check-in sem GPS",sem_auto_in:"Sem entrada automática (GPS)",sem_auto_out:"Sem saída automática (GPS)",tempo_gps_baixo:"Pouco tempo na loja pelo GPS",troca_loja:"Check-in ainda na loja anterior",coord_identica:"GPS fixo (coordenada idêntica)",remoto_recorrente:"Check-in remoto recorrente",foto_in_ausente:"Sem foto de check-in",foto_out_ausente:"Sem foto de check-out",foto_in_erro:"Foto de check-in errada",foto_out_erro:"Foto de check-out errada",cadastro:"Cadastro da loja"};
+const dBR=d=>d.slice(8,10)+"/"+d.slice(5,7),DS=d=>["dom","seg","ter","qua","qui","sex","sáb"][new Date(d+"T12:00").getDay()];
+const nc=n=>String(n||"").split(" ").slice(0,2).map(w=>w[0]+w.slice(1).toLowerCase()).join(" ");
+const dist=m=>m==null?"sem GPS":m>=1000?(m/1000).toFixed(1).replace(".",",")+" km":m+" m";
+const lj=s=>String(s||"").replace(/ - SP$/,"");
+let D,V,V7,R,dias7,ord={k:"g",d:1};
+
+/* teste automático: dados injetados só no endereço local */
+const T=window.__TESTE,local=/^(localhost|127\.0\.0\.1)$/.test(location.hostname)||location.protocol==="file:";
+function ler(){
+ if(T&&local)return Promise.resolve(T.docs["painel/auditoria_gps"]||null);
+ return firebase.firestore().doc("painel/auditoria_gps").get().then(s=>s.exists?JSON.parse(s.data().dados):null)}
+function falha(t){app.innerHTML=`<div class="vazio">${t}</div>`}
+if(T&&local)ler().then(iniciar).catch(e=>falha("Não consegui ler os dados: "+esc(e.message||e)));
+else if(!window.firebase||!firebase.apps||!firebase.apps.length)falha("Sem conexão com o servidor. Recarregue a página.");
+else firebase.auth().onAuthStateChanged(u=>{
+ if(!u||!u.emailVerified)return falha('Entre pelo <a href="/">painel</a> e volte para esta aba.');
+ ler().then(iniciar).catch(e=>falha(e&&e.code==="permission-denied"?"Seu acesso não está liberado para estes dados.":"Não consegui ler os dados. Confira a internet e recarregue."))});
+
+function iniciar(d){
+ if(!d||!d.V)return falha("A auditoria ainda não foi gerada. Ela é atualizada junto com a leitura da Rock-at (a cada 15 min, 07h–16h).");
+ D=d;R=d.meta.raio;V=d.V;
+ const todos=[...new Set(V.map(v=>v.d))].sort();dias7=todos.slice(-7);V7=V.filter(v=>dias7.includes(v.d));
+ render()}
+
+function render(){
+ const m=D.meta,per=`${dBR(dias7[0])} a ${dBR(dias7.at(-1))}/${dias7.at(-1).slice(0,4)}`,lida=new Date(m.lida_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+ const c=g=>V7.filter(v=>v.g===g).length,pc=n=>V7.length?Math.round(100*n/V7.length)+"%":"–";
+ const pr=new Set(V7.map(v=>v.nome)).size;
+ const semAuto=V7.filter(v=>v.al.some(a=>a.c==="sem_auto_in")).length,fotoE=V7.filter(v=>v.al.some(a=>/foto_.*_(erro|ausente)/.test(a.c))).length;
+ app.innerHTML=`
+ <p class="per">Período <b>${per}</b> (${V7.length} visitas com check-in, ${pr} promotores) · leitura da Rock-at às <b>${lida}</b>${m.fotos_pendentes?` · ${m.fotos_pendentes} fotos ainda em análise`:""}</p>
+ <div class="kpis">
+  ${[["Críticas",c("critico"),pc(c("critico"))+" das visitas · indício forte de burla ou ausência","var(--rd)"],["Atenção",c("atencao"),pc(c("atencao"))+" · sem prova de presença (GPS ou foto)","var(--am)"],["Observação",c("observacao"),pc(c("observacao"))+" · zona cinza ou cadastro da loja","var(--bl)"],["OK",c("ok"),pc(c("ok"))+" · GPS bate com a loja","var(--gn)"],["Sem entrada automática",semAuto,pc(semAuto)+" · Rock-at não detectou o celular na loja",""],["Foto errada ou ausente",fotoE,pc(fotoE)+" das visitas",""]]
+   .map(([t,v,s,cor])=>`<div class="k" style="--c:${cor||"var(--ink)"}"><span>${t}</span><b>${v}</b><small>${s}</small></div>`).join("")}
+ </div>
+ <h2>Dia a dia, contra o mesmo dia da semana anterior</h2><p class="desc">Barra = visitas do dia por gravidade. Abaixo, % de críticas do dia contra o mesmo dia da semana anterior (ex.: seg vs seg).</p>
+ <div class="dias">${dias7.map(diaCard).join("")}</div>
+ <h2>O que é "estar na loja"</h2><p class="desc">A Rock-at não tem raio por loja: cada loja tem uma coordenada no cadastro. Atacarejo típico em escala com os check-ins reais do período (até 560 m).</p>
+ <div class="grid2"><div class="panel">${raioSVG()}</div><div>${faixas()}</div></div>
+ <h2>Padrões de burla</h2><p class="desc">Clique num caso para abrir a visita.</p><div class="pads">${padroes()}</div>
+ <h2>Por promotor</h2><p class="desc">Ordenado pela proporção de visitas críticas no período. Cada quadradinho é uma visita do dia, na cor da gravidade.</p>
+ <div class="panel scroll"><table id="rk">${ranking()}</table></div>
+ <h2 id="vis">Visitas</h2><p class="desc">Clique na linha para ver o mapa, os alertas e as fotos.</p>
+ <div class="flt">
+  <select id="fg" aria-label="Gravidade"><option value="">Todas as gravidades</option>${G.map(g=>`<option value="${g}">${GN[g]}</option>`).join("")}</select>
+  <select id="fd" aria-label="Dia"><option value="">Todos os dias</option>${dias7.map(d=>`<option value="${d}">${DS(d)} ${dBR(d)}</option>`).join("")}</select>
+  <select id="fp" aria-label="Promotor"><option value="">Todos os promotores</option>${[...new Set(V7.map(v=>v.nome))].sort().map(n=>`<option value="${esc(n)}">${esc(nc(n))}</option>`).join("")}</select>
+  <select id="fa" aria-label="Alerta"><option value="">Todos os alertas</option>${[...new Set(V7.flatMap(v=>v.al.map(a=>a.c)))].sort((a,b)=>(AL[a]||a).localeCompare(AL[b]||b)).map(x=>`<option value="${x}">${esc(AL[x]||x)}</option>`).join("")}</select>
+  <input id="fb" placeholder="Buscar loja" aria-label="Buscar loja"><span class="n" id="cnt"></span>
+ </div>
+ <div class="panel scroll"><table id="tb"></table></div>
+ <h2>Como cada alerta é calculado</h2><div class="panel nota">${metodo()}</div>`;
+ ["#fg","#fd","#fp","#fa"].forEach(s=>$(s).onchange=tabela);$("#fb").oninput=tabela;
+ document.querySelectorAll(".pd li[data-id]").forEach(li=>li.onclick=()=>abrir(li.dataset.id));
+ document.querySelectorAll(".pd li[data-a]").forEach(li=>li.onclick=()=>{limpa();$("#fa").value=li.dataset.a;tabela();$("#vis").scrollIntoView({behavior:"smooth"})});
+ document.querySelectorAll("#rk tr.l").forEach(tr=>tr.onclick=()=>{limpa();$("#fp").value=tr.dataset.p;tabela();$("#vis").scrollIntoView({behavior:"smooth"})});
+ tabela()}
+
+function diaCard(d){const L=V7.filter(v=>v.d===d),n=L.length,cr=L.filter(v=>v.g==="critico").length,p=n?Math.round(100*cr/n):0;
+ const da=new Date(Date.parse(d+"T12:00:00Z")-7*864e5).toISOString().slice(0,10),La=V.filter(v=>v.d===da),na=La.length,pa=na?Math.round(100*La.filter(v=>v.g==="critico").length/na):null;
+ const cmp=pa==null?`<div class="cmp">sem ${DS(d)} anterior no período</div>`:`<div class="cmp">${DS(d)} vs ${DS(d)}: críticas <b class="${p>pa?"p":p<pa?"m":""}">${cr} de ${n} (${p}%)</b> vs ${La.filter(v=>v.g==="critico").length} de ${na} (${pa}%) ${p>pa?"▲ piorou":p<pa?"▼ melhorou":"= igual"}</div>`;
+ return `<div class="panel dia"><div class="t"><span>${DS(d)} ${dBR(d)}</span><b>${n}</b></div><div class="bar">${G.map(g=>`<i style="width:${n?100*L.filter(v=>v.g===g).length/n:0}%;background:${GC[g]}"></i>`).join("")}</div>${cmp}</div>`}
+
+function raioSVG(){const pts=V7.filter(v=>v.gps&&v.pdv&&v.dci!=null&&v.dci<=560&&!v.al.some(a=>a.c==="cadastro"));
+ const xy=v=>{const k=111320,c=Math.cos(v.pdv[0]*Math.PI/180);return [Math.round((v.gps[1]-v.pdv[1])*k*c),Math.round((v.gps[0]-v.pdv[0])*k)]};
+ const an=(r,cor,t,d)=>`<circle r="${r}" fill="none" stroke="${cor}" stroke-width="3"${d?' stroke-dasharray="10 8"':""}/><text x="${Math.round(r*.71)+6}" y="${-Math.round(r*.71)-6}" fill="${cor}" font-size="24" font-weight="700">${t}</text>`;
+ return `<svg class="raio" viewBox="-560 -560 1120 1120" role="img" aria-label="Raios de 100, 200, 300 e 500 metros com os check-ins reais">
+ <rect x="-150" y="-60" width="300" height="230" rx="6" fill="var(--pn2)" stroke="var(--ln)"/><text x="0" y="150" text-anchor="middle" fill="var(--mu)" font-size="20">estacionamento</text>
+ <rect x="-65" y="-110" width="130" height="100" rx="4" fill="var(--mu)" opacity=".5"/><text x="0" y="-52" text-anchor="middle" fill="var(--pn)" font-size="20" font-weight="700">loja</text>
+ ${pts.map(v=>{const[x,y]=xy(v);return `<circle cx="${x}" cy="${-y}" r="7" fill="${v.dci<=R.dentro?"var(--gn)":v.dci<=R.cinza?"var(--am)":"var(--rd)"}" opacity=".75"/>`}).join("")}
+ ${an(100,"var(--mu)","100 m",1)}${an(R.dentro,"var(--gn)",R.dentro+" m")}${an(300,"var(--mu)","300 m",1)}${an(R.cinza,"var(--rd)",R.cinza+" m")}
+ <circle r="9" fill="var(--gd)" stroke="var(--pn)" stroke-width="3"/></svg>`}
+function faixas(){const B=V7.filter(v=>v.dci!=null&&!v.al.some(a=>a.c==="cadastro")),n=B.length||1,q=r=>B.filter(v=>v.dci<=r).length;
+ const f=(c,t,x)=>`<div class="fx"><i style="background:${c}"></i><div><b>${t}</b>${x}</div></div>`;
+ return f("var(--mu)","100 m: rígido demais",`Só ${q(100)} de ${B.length} check-ins (${Math.round(100*q(100)/n)}%). O GPS oscila e a coordenada do cadastro costuma ser o meio do terreno.`)+
+ f("var(--gn)",`Até ${R.dentro} m: dentro da loja`,`Prédio, estacionamento e erro normal do GPS: ${q(R.dentro)} de ${B.length} (${Math.round(100*q(R.dentro)/n)}%).`)+
+ f("var(--am)",`${R.dentro}–${R.cinza} m: zona cinza`,`Não acusa sozinho; pesa junto com a detecção automática e as fotos: ${q(R.cinza)-q(R.dentro)} check-ins.`)+
+ f("var(--rd)",`Acima de ${R.cinza} m: fora da loja`,`${B.length-q(R.cinza)} check-ins (${Math.round(100*(B.length-q(R.cinza))/n)}%). Quando promotores diferentes concordam no mesmo ponto, vira "provável cadastro errado".`)}
+
+function padroes(){const P=[["troca_loja","Check-in ainda na loja anterior","O check-in da visita foi feito perto da loja anterior do dia e longe da loja atual."],
+ ["coord_identica","GPS fixo","A mesma coordenada, com 10 ou mais casas decimais, em 3 ou mais check-ins. GPS real sempre varia: sinal de localização falsa."],
+ ["remoto_recorrente","Check-in remoto recorrente","Check-in a quilômetros da loja, sempre do mesmo ponto (provável casa). Confirme o endereço da loja antes de agir."],
+ ["tempo_gps_baixo","Pouco tempo na loja pelo GPS","O tempo em loja detectado pelo GPS é menos da metade do tempo marcado manualmente."],
+ ["sem_auto_in","Sem detecção automática","A Rock-at não detectou o celular entrando na loja: só existe a marcação manual."],
+ ["foto","Foto errada ou ausente","Sem foto, foto escura, lente tapada ou tremida (análise automática). Chão, céu ou carro só a revisão pega."]];
+ return P.map(([c,t,x])=>{const f=a=>c==="foto"?/foto_.*_(erro|ausente)/.test(a.c):a.c===c;const L=V7.filter(v=>v.al.some(f));
+  return `<div class="panel pd"><h3>${t}<em>${L.length} visitas · ${new Set(L.map(v=>v.nome)).size} prom.</em></h3><p>${x}</p><ul>${L.slice(0,5).map(v=>`<li data-id="${v.id}"><b>${esc(nc(v.nome))}</b> · ${DS(v.d)} ${dBR(v.d)} · ${esc(lj(v.loja))}<br>${esc(v.al.find(f).t)}</li>`).join("")}${L.length>5?`<li data-a="${c==="foto"?"foto_out_erro":c}">ver todas as ${L.length} →</li>`:""}${L.length?"":"<li>Nenhum caso no período.</li>"}</ul></div>`}).join("")}
+
+function ranking(){const M={};V7.forEach(v=>{const p=M[v.nome]??={n:v.nome,s:v.sup,t:0,critico:0,atencao:0,observacao:0,ok:0,dd:{}};p.t++;p[v.g]++;(p.dd[v.d]??=[]).push(v.g)});
+ const L=Object.values(M).sort((a,b)=>b.critico/b.t-a.critico/a.t||b.critico-a.critico);
+ return `<thead><tr><th>Promotor</th><th class="num">Visitas</th><th class="num">Críticas</th><th class="num">Atenção</th><th class="num">Obs.</th><th class="num">OK</th>${dias7.map(d=>`<th class="esc">${DS(d)} ${dBR(d)}</th>`).join("")}</tr></thead><tbody>`+
+  L.map(p=>`<tr class="l" data-p="${esc(p.n)}"><td><b>${esc(nc(p.n))}</b></td><td class="num">${p.t}</td><td class="num" style="color:var(--rd)">${p.critico} (${Math.round(100*p.critico/p.t)}%)</td><td class="num">${p.atencao}</td><td class="num">${p.observacao}</td><td class="num">${p.ok}</td>${dias7.map(d=>`<td class="esc"><div class="mini">${(p.dd[d]||[]).map(g=>`<i style="background:${GC[g]}" title="${GN[g]}"></i>`).join("")||"–"}</div></td>`).join("")}</tr>`).join("")+"</tbody>"}
+
+function limpa(){["#fg","#fd","#fp","#fa","#fb"].forEach(s=>$(s).value="")}
+function tabela(){const g=$("#fg").value,d=$("#fd").value,p=$("#fp").value,a=$("#fa").value,b=$("#fb").value.toLowerCase();
+ let L=V7.filter(v=>(!g||v.g===g)&&(!d||v.d===d)&&(!p||v.nome===p)&&(!a||v.al.some(x=>x.c===a||(a==="foto_out_erro"&&/foto_.*_(erro|ausente)/.test(x.c))))&&(!b||v.loja.toLowerCase().includes(b)));
+ const K={g:v=>G.indexOf(v.g),d:v=>v.d+(v.ci||""),n:v=>v.nome,l:v=>v.loja,m:v=>v.dci??1e9};
+ L.sort((x,y)=>{const A=K[ord.k](x),B=K[ord.k](y);return (A>B?1:A<B?-1:0)*ord.d||(x.d+x.ci).localeCompare(y.d+y.ci)});
+ $("#cnt").textContent=`${L.length} de ${V7.length} visitas`;
+ const th=(k,t,c="")=>`<th data-k="${k}" class="${c}">${t}${ord.k===k?(ord.d>0?" ↑":" ↓"):""}</th>`;
+ const fc=s=>s==="erro"||s==="ausente"?"f-fora":s==="revisar"?"":"f-dentro";
+ $("#tb").innerHTML=`<thead><tr>${th("g","Gravidade")}${th("d","Dia / hora")}${th("n","Promotor")}${th("l","Loja")}${th("m","Check-in x loja","num")}<th class="esc">GPS automático</th><th class="esc">Fotos</th><th class="esc">Principal alerta</th></tr></thead><tbody>`+
+  L.map(v=>`<tr class="l" data-id="${v.id}"><td><span class="tg g-${v.g}">${GN[v.g]}</span></td><td>${dBR(v.d)} ${esc(v.ci||"")}–${esc(v.co||"aberta")}</td><td>${esc(nc(v.nome))}</td><td>${esc(lj(v.loja))}</td><td class="num f-${v.fx}">${dist(v.dci)}</td>
+  <td class="esc">${v.cia?`<span class="f-dentro">entrada ${esc(v.cia)}</span>`:'<span class="f-fora">sem entrada</span>'}${v.co?(v.coa?` · <span class="f-dentro">saída ${esc(v.coa)}</span>`:' · <span class="f-fora">sem saída</span>'):""}</td>
+  <td class="esc"><span class="${fc(v.fotos.in&&v.fotos.in.st)}">IN</span>${v.fotos.out?` · <span class="${fc(v.fotos.out.st)}">OUT</span>`:""}</td><td class="esc" style="color:var(--mu)">${v.al[0]?esc(v.al[0].t):"–"}</td></tr>`).join("")+"</tbody>";
+ document.querySelectorAll("#tb th[data-k]").forEach(t=>t.onclick=()=>{ord={k:t.dataset.k,d:ord.k===t.dataset.k?-ord.d:1};tabela()});
+ document.querySelectorAll("#tb tr.l").forEach(tr=>tr.onclick=()=>abre(tr))}
+function abrir(id){limpa();tabela();const tr=document.querySelector(`#tb tr.l[data-id="${id}"]`);if(tr){abre(tr);tr.scrollIntoView({behavior:"smooth",block:"center"})}}
+function abre(tr){const nx=tr.nextElementSibling;if(nx&&nx.classList.contains("det")){nx.remove();return}
+ const v=V7.find(x=>String(x.id)===tr.dataset.id);
+ tr.insertAdjacentHTML("afterend",`<tr class="det"><td colspan="8"><div class="dg"><div>${mapa(v)}<div class="kv">
+  <span>Check-in</span><b class="f-${v.fx}">${esc(v.ci||"–")} · ${dist(v.dci)} (${FN[v.fx]})</b><span>Check-out</span><b>${esc(v.co||"visita aberta")}</b>
+  <span>GPS automático</span><b>${v.cia?"entrada "+esc(v.cia):"sem entrada"} · ${v.coa?"saída "+esc(v.coa):"sem saída"}</b>
+  <span>Tempo em loja</span><b>${esc(v.tlm||"–")} marcado · ${esc(v.tla||"–")} pelo GPS</b><span>Visita</span><b>${v.ordem}ª do dia · ${esc(v.st||"")}${v.fora==="Sim"||v.fora===true?" · fora do roteiro":""}</b>
+  <span>Endereço</span><b style="font-weight:500">${esc(v.ender||"–")}</b></div></div>
+  <div><b style="font-size:12px;color:var(--mu)">ALERTAS</b><ul class="al">${v.al.length?v.al.map(a=>`<li><span class="tg g-${a.g}">${GN[a.g]}</span>${esc(a.t)}</li>`).join(""):"<li>Nenhum alerta: GPS bate com a loja.</li>"}</ul></div>
+  <div><b style="font-size:12px;color:var(--mu)">FOTOS</b><div class="fts">${["in","out"].map(k=>foto(v,k)).join("")}</div></div></div></td></tr>`)}
+function foto(v,k){const f=v.fotos[k],nm=k==="in"?"Check-in":"Check-out";if(!f)return `<div class="ft"><div class="im">${k==="out"?"Visita aberta":"–"}</div><div class="cp">${nm}</div></div>`;
+ const cor=f.st==="erro"||f.st==="ausente"?"f-fora":"";const u=f.url&&/^https:\/\//.test(f.url)?f.url:"";
+ return `<div class="ft"><div class="im">${u?`<img src="${esc(u)}" loading="lazy" alt="Foto de ${nm.toLowerCase()}">`:"Sem foto"}</div><div class="cp"><b class="${cor}">${nm}: ${f.st==="erro"?"errada":f.st==="ausente"?"ausente":"a revisar"}</b><br>${esc(f.mot)}${u?`<br><a href="${esc(u)}" target="_blank" rel="noopener">abrir original</a>`:""}</div></div>`}
+function mapa(v){if(!v.gps||!v.pdv)return `<div class="im" style="aspect-ratio:1;display:flex;align-items:center;justify-content:center;background:var(--mapa);border-radius:10px;color:var(--mu);font-size:12px;text-align:center;padding:10px">${!v.gps?"Check-in sem coordenada de GPS":"Loja sem coordenada no cadastro"}</div>`;
+ const k=111320,c=Math.cos(v.pdv[0]*Math.PI/180),x=Math.round((v.gps[1]-v.pdv[1])*k*c),y=-Math.round((v.gps[0]-v.pdv[0])*k);
+ let M=Math.max(R.cinza*1.2,Math.abs(x)*1.2,Math.abs(y)*1.2);if(M>6000)M=6000;const cx=Math.max(-M*.95,Math.min(M*.95,x)),cy=Math.max(-M*.95,Math.min(M*.95,y)),s=M/150;
+ const an=v.al.find(a=>a.c==="troca_loja");
+ return `<svg class="raio" viewBox="${-M} ${-M} ${2*M} ${2*M}" role="img" aria-label="Posição do check-in em relação à loja">
+ <circle r="${R.cinza}" fill="var(--rdb)" stroke="var(--rd)" stroke-width="${s}" stroke-dasharray="${4*s} ${3*s}"/><circle r="${R.dentro}" fill="var(--gnb)" stroke="var(--gn)" stroke-width="${s}"/>
+ <line x1="0" y1="0" x2="${cx}" y2="${cy}" stroke="var(--mu)" stroke-width="${s*.8}" stroke-dasharray="${3*s} ${3*s}"/>
+ <circle r="${4*s}" fill="var(--gd)" stroke="var(--pn)" stroke-width="${1.5*s}"/><text x="${6*s}" y="${-5*s}" font-size="${9*s}" fill="var(--gd)" font-weight="700">loja</text>
+ <circle cx="${cx}" cy="${cy}" r="${5*s}" fill="${v.fx==="dentro"?"var(--gn)":v.fx==="cinza"?"var(--am)":"var(--rd)"}" stroke="var(--pn)" stroke-width="${1.5*s}"/><text x="${cx+7*s}" y="${cy+3*s}" font-size="${9*s}" fill="var(--ink)" font-weight="700">check-in</text>
+ <text x="${-M+4*s}" y="${M-5*s}" font-size="${8*s}" fill="var(--mu)">quadro de ${dist(Math.round(2*M))}${an?" · check-in perto da loja anterior":""}</text></svg>`}
+function metodo(){return `<b>Fonte.</b> BI da Rock-at (somente leitura): visitas de SP com check-in, coordenada do check-in, entrada/saída automática (GPS) e fotos; coordenada da loja do cadastro de PDVs. Atualiza junto com a leitura do painel.<br>
+ <b>Raio.</b> Dentro: até ${R.dentro} m da coordenada da loja · zona cinza: ${R.dentro}–${R.cinza} m · fora: acima de ${R.cinza} m (linha reta).<br>
+ <b>Sem detecção automática.</b> A Rock-at registra a entrada/saída automática quando o celular entra/sai da loja. Só marcação manual = o GPS não viu a pessoa na loja.<br>
+ <b>Pouco tempo pelo GPS.</b> Tempo em loja automático menor que metade do tempo marcado (visitas de 30 min ou mais).<br>
+ <b>Check-in na loja anterior.</b> Check-in a até ${R.dentro} m da loja da visita anterior do dia e a mais de ${R.cinza} m da loja atual.<br>
+ <b>GPS fixo.</b> A mesma coordenada (10+ casas decimais, idêntica) em 3+ check-ins do promotor no período.<br>
+ <b>Check-in remoto recorrente.</b> A mais de 2 km da loja, a até 300 m de outro check-in remoto do mesmo promotor.<br>
+ <b>Cadastro.</b> Coordenada da loja zerada ou a mais de 50 km do check-in = inválida. Check-ins de 2+ promotores diferentes concordando (até 150 m) e longe do cadastro = provável cadastro errado. Nesses casos a distância não acusa o promotor.<br>
+ <b>Fotos.</b> Sem foto: atenção. Escura, cor sólida (lente tapada) ou tremida: errada (análise automática). As demais ficam "a revisar": chão, céu, carro e afins dependem do olho humano.<br>
+ <b>Gravidade</b> = pior alerta da visita. Crítico: indício forte de burla ou ausência · Atenção: falta prova de presença · Observação: zona cinza ou cadastro.<br>
+ Período exibido: últimos 7 dias com visita; a comparação usa o mesmo dia da semana anterior (até 14 dias lidos).`}
+}
+</script>
+</body>
+</html>

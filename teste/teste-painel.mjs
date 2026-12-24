@@ -35,7 +35,7 @@ let DOCS = null;
 if (process.env.FIREBASE_SERVICE_ACCOUNT) {
   initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
   const db = getFirestore(); DOCS = {};
-  for (const p of ["painel/historico", "painel/bases", "painel/leitura_dash", "painel/vagas", "painel/escala"]) {
+  for (const p of ["painel/historico", "painel/bases", "painel/leitura_dash", "painel/vagas", "painel/escala", "painel/auditoria_gps"]) {
     const s = await db.doc(p).get(); DOCS[p] = s.exists ? JSON.parse(s.data().dados) : null;
   }
   const n = (await db.doc("painel/bases").get()).exists ? (DOCS["painel/bases"].LOJn || 0) : 0;
@@ -70,6 +70,19 @@ for (const c of CENARIOS) for (const t of TAMANHOS) for (const tema of ["dark", 
   for (const e of erros) falhas.push(`[${c.nome} · ${t.nome} · ${tema}] erro de JavaScript: ${e}`);
   console.log(`${c.nome} · ${t.nome} · ${tema}: ${erros.length} erro(s)`);
   await pg.close();
+}
+// Auditoria GPS (página própria): abre com os dados reais, sem erro de JavaScript e sem estourar a largura
+for (const t of TAMANHOS) for (const tema of ["dark", "light"]) {
+  const pg = await b.newPage({ viewport: { width: t.w, height: t.h } }); const erros = [];
+  pg.on("pageerror", e => erros.push(String(e.message || e).slice(0, 160)));
+  if (DOCS) await pg.addInitScript(d => { window.__TESTE = { docs: d }; try { localStorage.t = d.__tema; } catch (e) {} }, { ...DOCS, __tema: tema });
+  await pg.goto("http://localhost:8765/auditoria-gps.html", { waitUntil: "load" }); await pg.waitForTimeout(1200);
+  if (DOCS && DOCS["painel/auditoria_gps"]) { const n = await pg.$$eval("#tb tr.l", r => r.length).catch(() => 0); if (!n) falhas.push(`[auditoria GPS · ${t.nome} · ${tema}] a tabela de visitas não carregou`);
+    await pg.click("#tb tr.l").catch(() => {}); await pg.waitForTimeout(200); }
+  const sw = await pg.evaluate(() => document.documentElement.scrollWidth);
+  if (sw > t.w + 2) falhas.push(`[auditoria GPS · ${t.nome} · ${tema}] estoura a largura (${sw}px em ${t.w}px)`);
+  for (const e of erros) falhas.push(`[auditoria GPS · ${t.nome} · ${tema}] erro de JavaScript: ${e}`);
+  console.log(`auditoria GPS · ${t.nome} · ${tema}: ${erros.length} erro(s)`); await pg.close();
 }
 await b.close(); srv.close();
 

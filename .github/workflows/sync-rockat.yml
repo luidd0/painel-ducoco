@@ -74,6 +74,15 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
           DIA: ${{ inputs.dia }}
+      - name: Auditoria GPS (a cada leitura)
+        working-directory: sync
+        continue-on-error: true
+        run: node auditoria.mjs || { echo "Rock-at lenta, nova tentativa em 45 s"; sleep 45; node auditoria.mjs; }
+        env:
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
       - name: Histórico (Ontem, Radar, Highlight, Notas)
         working-directory: sync
         continue-on-error: true

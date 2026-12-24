@@ -1,0 +1,138 @@
+// Auditoria GPS x atuação em loja (Ducoco SP) -> Firestore "painel/auditoria_gps".
+// Fonte: BI da Rock-at (somente leitura): pdvq_visitas (check-in/out manual x automático, coordenada do check-in,
+// fotos de check-in/out, tempo em loja) + pdvq_base_pdvs (coordenada cadastrada da loja).
+// Período: hoje e os 13 dias anteriores (a página mostra 7 dias e compara cada dia com o mesmo dia da semana anterior).
+// Regras (decididas em 24/12/2026):
+//  Raio: até 200 m = dentro · 200–500 m = zona cinza (não acusa sozinho) · acima de 500 m = fora.
+//  Check-in na loja anterior: check-in a até 200 m da loja da visita anterior do dia e fora do raio da loja atual.
+//  GPS fixo: a mesma coordenada (10+ casas decimais, texto idêntico) em 3+ check-ins do promotor.
+//  Check-in remoto recorrente: a mais de 2 km da loja e a até 300 m de outro check-in remoto do mesmo promotor.
+//  Sem detecção automática: a Rock-at não registrou entrada/saída automática (GPS) na loja, só a marcação manual.
+//  Cadastro: coordenada da loja zerada ou a mais de 50 km do check-in = cadastro inválido; check-ins de 2+ promotores
+//  diferentes concordando entre si (até 150 m) e longe do cadastro = provável cadastro errado. Nesses casos a distância
+//  não acusa o promotor (vira observação).
+//  Fotos: ausente = atenção; escura, cor sólida (lente tapada) ou tremida = errada (análise automática da imagem);
+//  o restante fica "a revisar" (chão, céu, carro e afins só a revisão humana pega).
+// Lojas são identificadas pelo NOME.
+import pg from "pg";
+import sharp from "sharp";
+import { initializeApp, cert, getApps } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
+
+const UF = "SP", DIAS = 14, R_DENTRO = 200, R_CINZA = 500, MAX_FOTOS_POR_RODADA = 160;
+const semAc = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const chave = s => semAc(s).toUpperCase().replace(/\s+-\s+(SP|PR|SC|RS|RJ|MG)\s*$/, "").replace(/\s+/g, " ").trim();
+const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+const ini = new Date(Date.parse(hoje + "T12:00:00Z") - (DIAS - 1) * 864e5).toISOString().slice(0, 10);
+const hv = (a, b, c, d) => { if ([a, b, c, d].some(v => v == null || !isFinite(v))) return null; const t = Math.PI / 180, x = Math.sin((c - a) * t / 2) ** 2 + Math.cos(a * t) * Math.cos(c * t) * Math.sin((d - b) * t / 2) ** 2; return Math.round(2 * 6371000 * Math.asin(Math.sqrt(x))); };
+const min = s => { const m = /(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(String(s || "")); return m ? +m[1] * 60 + +m[2] + (+m[3] || 0) / 60 : null; };
+const hm = s => { const m = /(\d{1,2}):(\d{2})/.exec(String(s || "")); return m ? m[1].padStart(2, "0") + ":" + m[2] : null; };
+// coordenada do check-in: o campo pode vir "lat,lng", "lat lng" ou só a latitude; guarda também o texto (para GPS fixo)
+const coord = s => { const n = String(s || "").match(/-?\d+(?:\.\d+)?/g) || []; const f = n.map(Number).filter(v => isFinite(v) && v !== 0);
+  return f.length >= 2 && Math.abs(f[0]) <= 90 && Math.abs(f[1]) <= 180 ? { la: f[0], lo: f[1], txt: String(s).trim(), dec: Math.max(...n.slice(0, 2).map(x => (x.split(".")[1] || "").length)) } : { la: null, lo: null, txt: String(s || "").trim(), n: f.length }; };
+
+if (!getApps().length) initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
+const fsdb = getFirestore();
+const db = new pg.Client({ host: process.env.DB_HOST, port: +(process.env.DB_PORT || 5432), database: process.env.DB_NAME,
+  user: process.env.DB_USER, password: process.env.DB_PASSWORD, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 15000, statement_timeout: 120000 });
+await db.connect();
+await db.query("begin transaction read only");
+const VS = (await db.query(`select visita_id id, colaborador_nome nome, setor, colaborador_superior sup, colaborador_ativo ativo, pdv_nome loja, pdv_cidade cidade,
+  pdv_endereco ender, pdv_numero num, pdv_bairro bairro, pdv_cep cep, visita_data::text d, visita_status st, visita_tipo_check_in tipo, visita_fora_roteiro fora,
+  nullif(visita_check_in_manual,'') ci, nullif(visita_check_out_manual,'') co, nullif(visita_check_in_automatico,'') cia, nullif(visita_check_out_automatico,'') coa,
+  nullif(visita_tempo_loja_manual,'') tlm, nullif(visita_tempo_loja_automatico,'') tla, check_in_latitude gps,
+  nullif(visita_foto_check_in,'') fci, nullif(visita_foto_check_out,'') fco, visita_justificativa_motivo motivo
+  from public.pdvq_visitas where ambiente_nome='DUCOCO' and pdv_uf_sigla=$1 and visita_data between $2::date and $3::date`, [UF, ini, hoje])).rows;
+const PDV = (await db.query(`select nome, latitude la, longitude lo from public.pdvq_base_pdvs where uf::text=$1`, [UF])).rows;
+await db.query("rollback"); await db.end();
+
+const LJ = {}; for (const p of PDV) { const la = +p.la, lo = +p.lo; LJ[chave(p.nome)] = { la: isFinite(la) && la ? la : null, lo: isFinite(lo) && lo ? lo : null }; }
+// só visitas com check-in (as demais não têm GPS para auditar); promotores ativos e fora vagas
+const V = VS.filter(v => v.ci && !/^CONTRATAR/i.test(v.nome || "")).map(v => ({ ...v, k: chave(v.loja), g: coord(v.gps) }));
+const fmt = { dois: V.filter(v => v.g.la != null).length, so_um: V.filter(v => v.g.la == null && v.g.n === 1).length, vazio: V.filter(v => v.g.la == null && !v.g.n).length };
+
+// ---------- fotos: análise automática (escura, cor sólida, tremida), com cache por URL ----------
+const cacheDoc = fsdb.doc("painel/auditoria_fotos");
+const C = (await cacheDoc.get()).exists ? JSON.parse((await cacheDoc.get()).data().dados || "{}") : {};
+const urls = [...new Set(V.flatMap(v => [v.fci, v.fco]).filter(Boolean))].filter(u => !C[u]);
+async function analisa(u) {
+  try {
+    const r = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!r.ok) return { e: r.status };
+    const buf = Buffer.from(await r.arrayBuffer());
+    const { data, info } = await sharp(buf).rotate().resize(96, 128, { fit: "inside" }).greyscale().raw().toBuffer({ resolveWithObject: true });
+    const n = data.length, W = info.width, H = info.height; let s = 0, s2 = 0; for (const x of data) { s += x; s2 += x * x; }
+    const m = s / n, sd = Math.sqrt(Math.max(0, s2 / n - m * m)); let lap = 0, k = 0;
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x, v = 4 * data[i] - data[i - 1] - data[i + 1] - data[i - W] - data[i + W]; lap += v * v; k++; }
+    const st = await sharp(buf).resize(32, 32, { fit: "inside" }).stats();
+    const sat = st.channels.length >= 3 ? Math.round(Math.max(...st.channels.slice(0, 3).map(c => c.mean)) - Math.min(...st.channels.slice(0, 3).map(c => c.mean))) : 0;
+    return { l: Math.round(m), s: Math.round(sd), b: Math.round(lap / (k || 1)), c: sat };
+  } catch (e) { return { e: String(e.name || e).slice(0, 20) }; }
+}
+let feitas = 0; const fila = urls.slice(0, MAX_FOTOS_POR_RODADA);
+await Promise.all(Array.from({ length: 4 }, async () => { while (fila.length) { const u = fila.shift(); C[u] = { ...(await analisa(u)), t: hoje }; feitas++; } }));
+for (const u of Object.keys(C)) if (C[u].t < ini) delete C[u]; // cache só do período
+const fotoSt = u => {
+  if (!u) return { st: "ausente", mot: "Sem foto" };
+  const f = C[u]; if (!f) return { st: "revisar", mot: "Análise pendente", url: u };
+  if (f.e) return { st: "revisar", mot: "Não foi possível abrir a foto", url: u };
+  if (f.l < 35) return { st: "erro", mot: "Foto escura/preta", url: u };
+  if (f.s < 14) return { st: "erro", mot: f.c > 60 ? "Lente tapada (cor sólida)" : "Imagem sem conteúdo (cor sólida)", url: u };
+  if (f.b < 60) return { st: "erro", mot: "Foto tremida/borrada", url: u };
+  return { st: "revisar", mot: "Conferir se mostra a fachada da loja", url: u };
+};
+
+// ---------- regras ----------
+const cnt = {}; for (const v of V) if (v.g.la != null && v.g.dec >= 10) { const c = v.nome + "|" + v.g.txt; cnt[c] = (cnt[c] || 0) + 1; }
+for (const v of V) { const p = LJ[v.k]; v.p = p || { la: null, lo: null }; v.dci = v.g.la != null && p && p.la != null ? hv(p.la, p.lo, v.g.la, v.g.lo) : null; }
+// cadastro: inválido / provável errado (2+ promotores concordando)
+const CAD = {}; const porLoja = {}; for (const v of V) if (v.dci != null) (porLoja[v.k] ||= []).push(v);
+for (const [k, L] of Object.entries(porLoja)) {
+  if (L.some(v => v.dci > 50000)) { CAD[k] = { tipo: "invalido" }; continue; }
+  const far = L.filter(v => v.dci > R_DENTRO);
+  const ag = far.filter(x => far.some(y => y.nome !== x.nome && hv(x.g.la, x.g.lo, y.g.la, y.g.lo) <= 150));
+  if (ag.length >= 2) CAD[k] = { tipo: "provavel", m: Math.round(ag.reduce((t, v) => t + v.dci, 0) / ag.length) };
+}
+for (const v of V) if (v.p.la == null && v.g.la != null) CAD[v.k] ||= { tipo: "sem_coord" };
+const porDia = {}; for (const v of V) (porDia[v.nome + "|" + v.d] ||= []).push(v);
+for (const L of Object.values(porDia)) L.sort((a, b) => (min(a.ci) ?? 0) - (min(b.ci) ?? 0)).forEach((v, i) => { v.ordem = i + 1; v.ant = L[i - 1] || null; });
+const G = ["ok", "observacao", "atencao", "critico"];
+const faixa = d => d == null ? "sem_gps" : d <= R_DENTRO ? "dentro" : d <= R_CINZA ? "cinza" : "fora";
+const fm = m => m == null ? "sem GPS" : m >= 1000 ? (m / 1000).toFixed(1).replace(".", ",") + " km" : m + " m";
+const out = V.map(v => {
+  const A = []; const add = (g, cod, txt) => A.push([g, cod, txt]);
+  const cad = CAD[v.k], fx = faixa(v.dci);
+  if (v.g.la == null) add(2, "ci_sem_gps", "Check-in sem coordenada de GPS");
+  else if (cad) add(1, "cadastro", cad.tipo === "invalido" ? "Coordenada da loja inválida no cadastro: distância não avaliável" : cad.tipo === "sem_coord" ? "Loja sem coordenada no cadastro" : `Provável coordenada errada no cadastro (check-ins de promotores diferentes concordam a ~${fm(cad.m)})`);
+  else if (fx === "fora") add(3, "ci_fora", `Check-in a ${fm(v.dci)} da loja`);
+  else if (fx === "cinza") add(1, "ci_cinza", `Check-in na zona cinza (${fm(v.dci)})`);
+  const completa = /complet/i.test(v.st || "");
+  if (!v.cia) add(2, "sem_auto_in", "A Rock-at não detectou entrada automática (GPS) na loja: só check-in manual");
+  if (completa && v.co && !v.coa) add(2, "sem_auto_out", "A Rock-at não detectou saída automática (GPS) da loja: só check-out manual");
+  const tm = min(v.tlm), ta = min(v.tla);
+  if (tm != null && ta != null && tm >= 30 && ta < tm * 0.5) add(3, "tempo_gps_baixo", `Pelo GPS ficou ${hm(v.tla) || Math.round(ta) + " min"} na loja, contra ${hm(v.tlm)} marcado`);
+  if (v.ant && v.g.la != null && v.ant.p.la != null && v.dci != null && v.dci > R_CINZA && !cad && hv(v.ant.p.la, v.ant.p.lo, v.g.la, v.g.lo) <= R_DENTRO)
+    add(3, "troca_loja", `Check-in feito ainda na loja anterior (${v.ant.loja.replace(/ - SP$/, "")})`);
+  if (v.g.la != null && v.g.dec >= 10 && cnt[v.nome + "|" + v.g.txt] >= 3) add(3, "coord_identica", `Coordenada idêntica repetida em ${cnt[v.nome + "|" + v.g.txt]} check-ins: GPS fixo/falso`);
+  if (v.dci != null && v.dci > 2000 && !cad) { const o = V.filter(x => x !== v && x.nome === v.nome && x.dci > 2000 && hv(x.g.la, x.g.lo, v.g.la, v.g.lo) <= 300).length;
+    if (o) add(3, "remoto_recorrente", `Check-in a ${fm(v.dci)} da loja, do mesmo ponto usado em ${o} outra(s) visita(s) (confirmar endereço da loja)`); }
+  const fotos = { in: fotoSt(v.fci), out: completa || v.co ? fotoSt(v.fco) : null };
+  for (const [k, n] of [["in", "check-in"], ["out", "check-out"]]) { const f = fotos[k]; if (!f) continue;
+    if (f.st === "ausente") add(2, `foto_${k}_ausente`, `Sem foto de ${n}`); else if (f.st === "erro") add(2, `foto_${k}_erro`, `Foto de ${n}: ${f.mot.toLowerCase()}`); }
+  A.sort((a, b) => b[0] - a[0]);
+  const g = A.length ? A[0][0] : 0;
+  return { id: v.id, d: v.d, nome: v.nome, setor: v.setor || "", sup: v.sup || "", loja: v.loja, cid: v.cidade || "", ordem: v.ordem, st: v.st, fora: v.fora,
+    ci: hm(v.ci), co: hm(v.co), cia: hm(v.cia), coa: hm(v.coa), tlm: hm(v.tlm), tla: hm(v.tla), dci: v.dci, fx, gps: v.g.la != null ? [+v.g.la.toFixed(6), +v.g.lo.toFixed(6)] : null,
+    pdv: v.p.la != null ? [v.p.la, v.p.lo] : null, ender: [v.ender, v.num, v.bairro, v.cep].filter(Boolean).join(", "), fotos, g: G[g], al: A.map(([a, c, t]) => ({ g: G[a], c, t })) };
+});
+
+const meta = { ini, fim: hoje, lida_em: new Date().toISOString(), raio: { dentro: R_DENTRO, cinza: R_CINZA }, visitas: out.length,
+  formato_gps: fmt, fotos_analisadas_agora: feitas, fotos_pendentes: Math.max(0, urls.length - feitas), versao: 1 };
+const resumo = `auditoria GPS: ${out.length} visitas (${ini} a ${hoje}) · ` + G.map(g => `${g} ${out.filter(o => o.g === g).length}`).join(" · ") +
+  ` · coordenada do check-in: ${fmt.dois} lat+lng, ${fmt.so_um} só um número, ${fmt.vazio} vazias · fotos analisadas agora ${feitas}, pendentes ${meta.fotos_pendentes}`;
+console.log(resumo);
+if (process.env.GITHUB_STEP_SUMMARY) (await import("node:fs")).appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n### Auditoria GPS\n${resumo}\n`);
+if (!process.env.SO_TESTE) {
+  await fsdb.doc("painel/auditoria_gps").set({ lida_em: meta.lida_em, dados: JSON.stringify({ meta, V: out }) });
+  await cacheDoc.set({ lida_em: meta.lida_em, dados: JSON.stringify(C) });
+  console.log("auditoria gravada");
+}
