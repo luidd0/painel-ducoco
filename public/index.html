@@ -1729,6 +1729,40 @@ rupRender=function(){_rupRender0();const h=document.getElementById("hl");if(h&&!
 let ESD=1,ESPO="",ESF="";
 const DSN=["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
 const ini=n=>tc(n).split(" ").filter(Boolean).map(x=>x[0]).slice(0,2).join("").toUpperCase();
+/* Escala de hoje × Rock-at: o que a planilha 5x2 diz para hoje e o que a Rock-at mostra (leitura do dia + afastamentos vigentes) */
+function escHoje(){
+ const h=new Date(),di=(h.getDay()+6)%7,DN=["segunda","terça","quarta","quinta","sexta","sábado","domingo"],hj=String(h.getDate()).padStart(2,"0")+"/"+String(h.getMonth()+1).padStart(2,"0")+"/"+h.getFullYear();
+ const lidoHoje=String(D.dia||"")===hj,AF=(lidoHoje&&D.AF)||[];
+ const nk=n=>{const w=NN(full(n||"")).split(" ").filter(Boolean);return w.length?w[0]+" "+w[w.length-1]:""};
+ const S=escS().filter(x=>x.dias&&x.dias.length===7);if(!S.length)return "";
+ const R=S.map(x=>{const k=ftN(x.setor),ck=nk(x.col);
+  const p=lidoHoje?(P.find(q=>k&&ftN(q.s)===k)||P.find(q=>ck&&nk(q.n)===ck)):null;
+  /* afastamento só pelo nome: o setor do cadastro pode ser antigo (outra pessoa assumiu). Histórico (com datas) vale antes do cadastro */
+  const afs=ck?AF.filter(a=>nk(a[0])===ck):[],af=afs.find(a=>a[3]==="historico")||afs[0];
+  const esc_=!!x.dias[di],pend=p&&!p.fal?Math.max(0,p.pv-p.f-(p.a||0)):0,mov=p&&!p.fal?p.f+(p.a||0):0;
+  let lv,st;
+  if(/^CONTRATAR/i.test(String(x.col||""))){lv=p&&!p.fal&&mov?"g":"m";st=p&&!p.fal&&mov?`Setor com vaga em aberto · coberto hoje (${mov}/${p.pv} lojas)`:"Setor com vaga em aberto · fora da conferência"}
+  else if(esc_){
+   if(af){lv="r";st=`Escalado hoje, mas está afastado na Rock-at (${tc(af[2])})`}
+   else if(p&&p.fal){const tp=ausTipo(p.fal);lv=tp==="fo"?"a":"r";st=tp==="fo"?"Escalado hoje, mas a Rock-at registrou folga":`Escalado hoje, mas com ${AUSN[tp].toLowerCase()} na Rock-at`}
+   else if(!p){lv=lidoHoje?"r":"m";st=lidoHoje?"Escalado hoje, mas sem visita no roteiro da Rock-at":"Escalado hoje · aguardando a leitura do dia"}
+   else if(p.sc){lv="a";st=`Escalado · sem check-in ainda (${p.pv} ${pl(p.pv,"loja","lojas")} no roteiro)`}
+   else{lv="g";st=`Em campo · ${mov}/${p.pv} lojas (feitas + em andamento)`}
+  }else{
+   if(p&&!p.fal&&mov){lv="a";st=`Era pra estar de folga, mas está trabalhando hoje (${mov}/${p.pv} lojas)`}
+   else if(p&&!p.fal&&pend){lv="r";st=`Era pra estar de folga, mas tem ${pend} ${pl(pend,"visita pendente","visitas pendentes")} hoje na Rock-at`}
+   else if(af){lv="g";st=`De folga hoje e afastado na Rock-at (${tc(af[2])})`}
+   else if(p&&p.fal){const tp=ausTipo(p.fal);lv="g";st=tp==="fo"?"De folga · confirmada na Rock-at (folga justificada)":`De folga · visitas justificadas na Rock-at (${AUSN[tp].toLowerCase()})`}
+   else{lv=lidoHoje?"g":"m";st=lidoHoje?"De folga · sem visita hoje na Rock-at":"De folga · aguardando a leitura do dia"}
+  }
+  return {x,esc_,lv,st}});
+ const bad=R.filter(r=>r.lv==="r"||r.lv==="a").sort((a,b)=>(a.lv==="r"?0:1)-(b.lv==="r"?0:1)),ok=R.filter(r=>r.lv==="g"||r.lv==="m"),nE=R.filter(r=>r.esc_).length;
+ const row=r=>`<div class="dr" style="--c:var(--${r.lv==="r"?"rd":r.lv==="a"?"am":r.lv==="g"?"gn":"ln"})"><div><h3>${esc(nm2(r.x.col||r.x.setor))} <span class="s">· ${esc(r.x.sup||"SP")} · ${esc(String(r.x.setor||"").replace(/^DUCOCO\s+/i,""))}${r.x.polo?" · "+esc(r.x.polo):""}</span></h3><div class="s">${esc(r.st)}</div></div><div class="dno"><b style="font-size:13px;color:var(--${r.esc_?"ink":"am"})">${r.esc_?"Escalado":"Folga"}</b><small>na escala</small></div></div>`;
+ return `<div class="panel" id="eshj" style="margin-bottom:18px"><div class="ph"><h2>Escala de hoje × Rock-at</h2><span>${esc(DN[di])}, ${hj} · ${nE} ${pl(nE,"escalado","escalados")} · ${R.length-nE} de folga · ${lidoHoje?"Rock-at lida às "+esc(D.gerado||""):"sem leitura de hoje ainda"}</span></div>
+ <div class="sum"><div><small>Não bate com a Rock-at</small><b class="${bad.length?"neg":"pos"}">${bad.length}</b><small>${R.filter(r=>r.lv==="r").length} para agir · ${R.filter(r=>r.lv==="a").length} para conferir</small></div><div><small>Escalados em campo</small><b>${R.filter(r=>r.esc_&&r.lv==="g").length} de ${nE}</b></div><div><small>Folgas confirmadas</small><b>${R.filter(r=>!r.esc_&&r.lv==="g").length} de ${R.length-nE}</b></div></div>
+ <div class="dsec"><div class="dsh r">Não bate com a Rock-at <span>a escala diz uma coisa, a Rock-at mostra outra</span></div>${bad.map(row).join("")||`<div class="empty">${lidoHoje?"Tudo bate com a Rock-at hoje.":"Sem leitura da Rock-at de hoje: o cruzamento aparece depois da primeira busca do dia."}</div>`}</div>
+ <details class="dsec"><summary class="dsh" style="cursor:pointer;color:var(--gn)">Conferido <span>${ok.length} ${pl(ok.length,"promotor","promotores")} · clique para ver</span></summary>${ok.map(row).join("")}</details>
+ <p class="note">Escala: planilha 5x2 (${esc(ESC.fonte||"")}). Rock-at: leitura do dia (visitas do roteiro, check-ins e justificativas) e afastamentos vigentes hoje (cadastro e histórico de afastamento). O cruzamento é pelo número do setor (FT) e, sem setor, pelo nome.</p></div>`}
 const enm=x=>x.col.startsWith("CONTRATAR")?"Setor sem promotor":tc(x.col).split(" ").slice(0,2).join(" ");
 function escView(){
  const S=escS(),va=S.reduce((t,x)=>t+x.va,0),vd=S.reduce((t,x)=>t+x.vd,0);
@@ -1737,7 +1771,7 @@ function escView(){
  const fol=S.filter(x=>!x.dias[ESD]),sel=ESPO?PO.filter(p=>p.uf+"|"+p.po===ESPO):PO;
  const cor=(n,t)=>{if(!t)return"";const r=n/t;return r>=1?"var(--gnb)":r>=.75?"color-mix(in srgb,var(--gn) 22%,transparent)":r>=.5?"var(--amb)":"var(--rdb)"};
  let uf0="";
- return `<div class="xk" id="esck">
+ return escHoje()+`<div class="xk" id="esck">
  <div><small>Setores na proposta</small><b>${S.length}</b><em>${[...new Set(S.map(x=>x.uf))].join(", ")}</em></div>
  <div class="a"><small>Folga extra na terça</small><b>${S.filter(x=>x.fol==="TER").length}</b><em>promotores</em></div>
  <div class="a"><small>Folga extra na quarta</small><b>${S.filter(x=>x.fol==="QUA").length}</b><em>promotores</em></div>
