@@ -1,0 +1,33 @@
+# Tarefa manual (botão "Run workflow"): lista SÓ os nomes das colunas das views da Rock-at usadas pelo painel.
+# Não lê nem imprime nenhum dado (o repositório é público, o log também).
+name: Listar colunas das views
+on:
+  workflow_dispatch:
+  push:
+    branches: [explorar-colunas]
+permissions:
+  contents: read
+jobs:
+  colunas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm i pg@8 --no-audit --no-fund
+      - name: Listar colunas
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+        run: |
+          node --input-type=module -e '
+          import pg from "pg";
+          const db = new pg.Client({ host: process.env.DB_HOST, database: process.env.DB_NAME, user: process.env.DB_USER, password: process.env.DB_PASSWORD, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 15000 });
+          await db.connect(); await db.query("begin transaction read only");
+          const r = await db.query(`select table_name, string_agg(column_name || ":" || data_type, ", " order by ordinal_position) cols
+            from information_schema.columns where table_schema = $$public$$ and table_name like $$pdvq%$$ group by 1 order by 1`);
+          for (const x of r.rows) console.log("\n== " + x.table_name + "\n" + x.cols);
+          await db.end();'
