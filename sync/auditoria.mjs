@@ -14,7 +14,7 @@
 //  diferentes concordando entre si (até 150 m) e longe do cadastro = provável cadastro errado. Nesses casos a distância
 //  não acusa o promotor (vira observação).
 //  Fotos (revisto em 24/12/2026 com o Luiz): sem foto = CRÍTICO, salvo visita de hoje com menos de 90 min (aguardando sincronização).
-//  Escura, cor sólida (lente tapada) ou tremida = errada (automático, crítico). O resto passa pela IA (se houver ANTHROPIC_API_KEY):
+//  Escura, cor sólida (lente tapada) ou tremida = errada (automático, crítico). O resto passa pela IA gratuita (CLIP, comparada com o book):
 //  IA marca correta/incorreta pelo padrão em config/padrao_fotos (book de fotos boas); incorreta pela IA = atenção; revisão humana
 //  no painel (config/revisao_fotos) vale sobre tudo: incorreta confirmada = crítico, correta = ok.
 //  Pesquisas: pdvq_atividades por visita (respondidas / previstas), para mostrar 9/9, 7/9...
@@ -30,7 +30,7 @@ import sharp from "sharp";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 
-const UF = "SP", DIAS = 14, R_DENTRO = 200, R_CINZA = 500, MAX_FOTOS_POR_RODADA = 160, MAX_IA_POR_RODADA = 80, IA_MODELO = process.env.IA_MODELO || "claude-haiku-5-5";
+const UF = "SP", DIAS = 14, R_DENTRO = 200, R_CINZA = 500, MAX_FOTOS_POR_RODADA = 160, MAX_IA_POR_RODADA = 60, IA_MODELO = "CLIP ViT-B/32 (gratuita)";
 const semAc = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const chave = s => semAc(s).toUpperCase().replace(/\s+-\s+(SP|PR|SC|RS|RJ|MG)\s*$/, "").replace(/\s+/g, " ").trim();
 const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
@@ -100,24 +100,34 @@ const PADRAO = String(PAD.texto || PADRAO_PADRAO), PADV = PAD.versao || 0;
 const revDoc = await fsdb.doc("config/revisao_fotos").get(), REV = revDoc.exists ? revDoc.data() : {};
 const tipoUrl = {}; for (const v of V) { if (v.fci) tipoUrl[v.fci] ||= "check-in"; if (v.fco) tipoUrl[v.fco] ||= "check-out"; }
 let iaFeitas = 0, iaErro = "";
-async function iaFoto(u, tipo) {
-  const r = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error("foto " + r.status);
-  const img = await sharp(Buffer.from(await r.arrayBuffer())).rotate().resize(640, 640, { fit: "inside" }).jpeg({ quality: 70 }).toBuffer();
-  const body = { model: IA_MODELO, max_tokens: 120, messages: [{ role: "user", content: [
-    { type: "image", source: { type: "base64", media_type: "image/jpeg", data: img.toString("base64") } },
-    { type: "text", text: `Você audita fotos de ${tipo} de promotores de merchandising em supermercados/atacarejos.\nPadrão esperado: ${PADRAO}\n` +
-      `Responda só com JSON: {"ok": true|false, "motivo": "até 8 palavras em português dizendo o que a foto mostra"}.` }] }] };
-  const x = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: AbortSignal.timeout(40000),
-    headers: { "content-type": "application/json", "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" }, body: JSON.stringify(body) });
-  if (!x.ok) throw new Error("IA " + x.status);
-  const j = await x.json(), txt = (j.content || []).map(c => c.text || "").join(""), m = txt.match(/\{[\s\S]*\}/);
-  const o = m ? JSON.parse(m[0]) : null; if (!o || typeof o.ok !== "boolean") throw new Error("resposta");
-  return { ok: o.ok, mot: String(o.motivo || "").slice(0, 80), v: PADV };
-}
-if (process.env.ANTHROPIC_API_KEY) {
-  const autoErr = f => f && !f.e && (f.l < 35 || f.s < 14 || f.b < 60);
-  const fa = Object.keys(tipoUrl).filter(u => C[u] && !C[u].e && !autoErr(C[u]) && (!C[u].ia || C[u].ia.v !== PADV) && C[u].t >= ini7).slice(0, MAX_IA_POR_RODADA);
-  await Promise.all(Array.from({ length: 4 }, async () => { while (fa.length) { const u = fa.shift(); try { C[u].ia = await iaFoto(u, tipoUrl[u]); iaFeitas++; } catch (e) { iaErro = String(e.message || e).slice(0, 40); } } }));
+// IA GRATUITA (CLIP, código aberto, roda aqui no GitHub Actions): compara cada foto com o book (config/padrao_fotos, treinado no repositório privado)
+const IA_ATIVA = !!(PAD.book && PAD.txt && PAD.limite);
+if (IA_ATIVA) {
+  try {
+    const { env, AutoProcessor, CLIPVisionModelWithProjection, RawImage } = await import("@huggingface/transformers");
+    env.cacheDir = new URL("./.modelos", import.meta.url).pathname;
+    const f32 = b => { const x = Buffer.from(b, "base64"); return new Float32Array(x.buffer, x.byteOffset, x.length / 4); };
+    const D = PAD.dim, fb = f32(PAD.book), ft = f32(PAD.txt);
+    const BK = Array.from({ length: fb.length / D }, (_, i) => fb.subarray(i * D, (i + 1) * D)), TX = Array.from({ length: ft.length / D }, (_, i) => ft.subarray(i * D, (i + 1) * D));
+    const ROT = PAD.rotulos, LIM = PAD.limite;
+    const proc = await AutoProcessor.from_pretrained(PAD.modelo), vis = await CLIPVisionModelWithProjection.from_pretrained(PAD.modelo, { dtype: PAD.dtype || "q8" });
+    const dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
+    const iaFoto = async u => {
+      const r = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error("foto " + r.status);
+      const jpg = await sharp(Buffer.from(await r.arrayBuffer())).rotate().resize(384, 384, { fit: "inside" }).jpeg({ quality: 80 }).toBuffer();
+      const im = await RawImage.fromBlob(new Blob([jpg], { type: "image/jpeg" }));
+      const { image_embeds } = await vis(await proc(im)); const e = image_embeds.data; let n = 0; for (const x of e) n += x * x; n = Math.sqrt(n) || 1;
+      const en = Float32Array.from(e, x => x / n);
+      const lg = TX.map(t => 100 * dot(en, t)), m = Math.max(...lg), ex = lg.map(x => Math.exp(x - m)), S = ex.reduce((a, b) => a + b, 0), pr = ex.map(x => x / S);
+      const pok = ROT.reduce((a, r, i) => a + (r[0] === "ok" ? pr[i] : 0), 0); let bi = -1, bp = -1; ROT.forEach((r, i) => { if (r[0] !== "ok" && pr[i] > bp) { bp = pr[i]; bi = i; } });
+      let knn = -1; for (const b of BK) knn = Math.max(knn, dot(en, b));
+      const ok = pok >= LIM.pok || knn >= LIM.knn;
+      return { ok, mot: ok ? "parece fachada da loja" : "parece " + ROT[bi][1], p: +pok.toFixed(2), k: +knn.toFixed(3), v: PADV };
+    };
+    const autoErr = f => f && !f.e && (f.l < 35 || f.s < 14 || f.b < 60);
+    const fa = Object.keys(tipoUrl).filter(u => C[u] && !C[u].e && !autoErr(C[u]) && (!C[u].ia || C[u].ia.v !== PADV) && C[u].t >= ini7).slice(0, MAX_IA_POR_RODADA);
+    for (const u of fa) { try { C[u].ia = await iaFoto(u); iaFeitas++; } catch (e) { iaErro = String(e.message || e).slice(0, 40); } }
+  } catch (e) { iaErro = "modelo: " + String(e.message || e).slice(0, 40); }
 }
 const agoraMin = (() => { const b = new Date(Date.now() - 3 * 3600e3); return b.getUTCHours() * 60 + b.getUTCMinutes(); })();
 // st: ok | erro | ausente | aguardando | revisar · por: humano | ia | auto
@@ -131,7 +141,7 @@ const fotoSt = (u, v, k) => {
   if (f.l < 35) return { st: "erro", mot: "Foto escura/preta", url: u, por: "auto" };
   if (f.s < 14) return { st: "erro", mot: f.c > 60 ? "Lente tapada (cor sólida)" : "Imagem sem conteúdo (cor sólida)", url: u, por: "auto" };
   if (f.b < 60) return { st: "erro", mot: "Foto tremida/borrada", url: u, por: "auto" };
-  if (f.ia) return { st: f.ia.ok ? "ok" : "erro", mot: (f.ia.ok ? "Correta pela IA" : "Incorreta pela IA") + (f.ia.mot ? ": " + f.ia.mot : ""), url: u, por: "ia" };
+  if (f.ia && f.ia.v === PADV) return { st: f.ia.ok ? "ok" : "erro", mot: (f.ia.ok ? "Correta pela IA" : "Incorreta pela IA") + (f.ia.mot ? ": " + f.ia.mot : ""), url: u, por: "ia" };
   return { st: "revisar", mot: "Aguardando análise da IA", url: u };
 };
 
@@ -211,7 +221,7 @@ const out = V.map(v => {
 });
 
 const meta = { ini, fim: hoje, lida_em: new Date().toISOString(), raio: { dentro: R_DENTRO, cinza: R_CINZA }, visitas: out.length, versao_regras: 2,
-  formato_gps: fmt, ia: { ativa: !!process.env.ANTHROPIC_API_KEY, modelo: IA_MODELO, feitas: iaFeitas, padrao_versao: PADV, book: !!padDoc.exists }, fotos_analisadas_agora: feitas, fotos_pendentes: Math.max(0, urls.length - feitas), versao: 1 };
+  formato_gps: fmt, ia: { ativa: IA_ATIVA, gratuita: true, erro: iaErro || null, modelo: IA_MODELO, feitas: iaFeitas, padrao_versao: PADV, book: !!padDoc.exists }, fotos_analisadas_agora: feitas, fotos_pendentes: Math.max(0, urls.length - feitas), versao: 1 };
 const resumo = `auditoria GPS: ${out.length} visitas (${ini} a ${hoje}) · ` + G.map(g => `${g} ${out.filter(o => o.g === g).length}`).join(" · ") +
   ` · coordenada do check-in: ${fmt.dois} lat+lng, ${fmt.so_lat} só latitude, ${fmt.vazio} vazias · fotos analisadas agora ${feitas}, pendentes ${meta.fotos_pendentes}` +
   `\nalertas: ` + Object.entries(out.flatMap(o => o.al.map(a => a.c)).reduce((o, c) => (o[c] = (o[c] || 0) + 1, o), {})).sort((a, b) => b[1] - a[1]).map(([c, n]) => c + " " + n).join(" · ") +
@@ -219,7 +229,7 @@ const resumo = `auditoria GPS: ${out.length} visitas (${ini} a ${hoje}) · ` + G
   Object.entries(V.reduce((o, v) => (o[String(v.tipo)] = (o[String(v.tipo)] || 0) + 1, o), {})).map(([t, n]) => t + " " + n).join(", ") +
   `\nGPS: ` + G.map(g => `${g} ${out.filter(o => o.gg === g).length}`).join(" · ") + ` | check-in/out: ` + G.map(g => `${g} ${out.filter(o => o.gc === g).length}`).join(" · ") +
   ` · status: ` + Object.entries(V.reduce((o, v) => (o[String(v.st)] = (o[String(v.st)] || 0) + 1, o), {})).map(([t, n]) => t + " " + n).join(", ") +
-  ` · IA ${process.env.ANTHROPIC_API_KEY ? `ativa: ${iaFeitas} fotos agora${iaErro ? ", último erro " + iaErro : ""}` : "sem chave"} · pesquisas ligadas ${out.filter(o => o.pq).length}/${out.length} · fotos erradas (auto) ${Object.values(C).filter(f => !f.e && (f.l < 35 || f.s < 14 || f.b < 60)).length}/${Object.keys(C).length}`;
+  ` · IA gratuita ${IA_ATIVA ? `ativa: ${iaFeitas} fotos agora${iaErro ? ", último erro " + iaErro : ""}` : "sem padrão treinado"} · pesquisas ligadas ${out.filter(o => o.pq).length}/${out.length} · fotos erradas (auto) ${Object.values(C).filter(f => !f.e && (f.l < 35 || f.s < 14 || f.b < 60)).length}/${Object.keys(C).length}`;
 console.log(resumo);
 if (process.env.GITHUB_STEP_SUMMARY) (await import("node:fs")).appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n### Auditoria GPS\n${resumo}\n`);
 if (!process.env.SO_TESTE) {
