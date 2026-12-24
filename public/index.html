@@ -1729,10 +1729,26 @@ rupRender=function(){_rupRender0();const h=document.getElementById("hl");if(h&&!
 let ESD=1,ESPO="",ESF="";
 const DSN=["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
 const ini=n=>tc(n).split(" ").filter(Boolean).map(x=>x[0]).slice(0,2).join("").toUpperCase();
+
+/* Aviso de leitura atrasada: em horário de operação, se a última leitura da Rock-at tem mais de 45 min (ou não é de hoje),
+   a busca automática pode ter parado (agenda, chave do GitHub ou senha da Rock-at). */
+function avisoAtraso(){try{
+ const b=new Date(Date.now()-3*3600e3),dw=b.getUTCDay(),m=b.getUTCHours()*60+b.getUTCMinutes(),iso=b.toISOString().slice(0,10),hj=iso.split("-").reverse().join("/");
+ const fer=(((window.__HIST&&window.__HIST.HOLS)||[]).find(f=>f.d===iso&&!f.cid&&(!f.uf||f.uf==="SP")&&/nacional|estadual/i.test(f.tipo||"")));
+ const op=!fer&&((dw>=1&&dw<=5&&m>=465&&m<=1020)||(dw===6&&m>=465&&m<=720));
+ let el=document.getElementById("atraso");const sai=()=>{if(el)el.remove()};
+ if(!op||!D||!D.dia||!D.gerado)return sai();
+ const [h,mi]=String(D.gerado).split(":").map(Number),idade=D.dia===hj?m-(h*60+mi):9999;
+ if(idade<=45)return sai();
+ if(!el){el=document.createElement("div");el.id="atraso";el.setAttribute("role","alert");el.style.cssText="position:sticky;top:0;z-index:60;margin:0 0 10px;padding:10px 14px;border-radius:12px;border:1px solid var(--rd);background:color-mix(in srgb,var(--rd) 14%,var(--bg,#111));color:var(--ink);font-size:13.5px;line-height:1.4";const m0=document.querySelector("main")||document.body;m0.prepend(el)}
+ el.innerHTML=`<b style="color:var(--rd)">Leitura da Rock-at atrasada.</b> A última é de ${esc(D.dia===hj?"hoje":D.dia)} às ${esc(D.gerado)}${D.dia===hj?` (há ${Math.floor(idade/60)?Math.floor(idade/60)+"h":""}${idade%60}min)`:""}. A busca automática pode ter parado: clique em <b>Atualizar</b>; se continuar, avise o suporte.`;
+}catch(e){}}
+setInterval(avisoAtraso,60000);setTimeout(avisoAtraso,4000);
 /* Escala de hoje × Rock-at: o que a planilha 5x2 diz para hoje e o que a Rock-at mostra (leitura do dia + afastamentos vigentes) */
 function escHoje(){
  const h=new Date(),di=(h.getDay()+6)%7,DN=["segunda","terça","quarta","quinta","sexta","sábado","domingo"],hj=String(h.getDate()).padStart(2,"0")+"/"+String(h.getMonth()+1).padStart(2,"0")+"/"+h.getFullYear();
  const lidoHoje=String(D.dia||"")===hj,AF=(lidoHoje&&D.AF)||[];
+ const iso=hj.split("/").reverse().join("-"),FER=(((window.__HIST&&window.__HIST.HOLS)||[]).find(f=>f.d===iso&&!f.cid&&(!f.uf||f.uf==="SP")&&/nacional|estadual/i.test(f.tipo||"")))||null;
  const nk=n=>{const w=NN(full(n||"")).split(" ").filter(Boolean);return w.length?w[0]+" "+w[w.length-1]:""};
  const S=escS().filter(x=>x.dias&&x.dias.length===7);if(!S.length)return "";
  const R=S.map(x=>{const k=ftN(x.setor),ck=nk(x.col);
@@ -1741,7 +1757,8 @@ function escHoje(){
   const afs=ck?AF.filter(a=>nk(a[0])===ck):[],af=afs.find(a=>a[3]==="historico")||afs[0];
   const esc_=!!x.dias[di],pend=p&&!p.fal?Math.max(0,p.pv-p.f-(p.a||0)):0,mov=p&&!p.fal?p.f+(p.a||0):0;
   let lv,st;
-  if(/^CONTRATAR/i.test(String(x.col||""))){lv=p&&!p.fal&&mov?"g":"m";st=p&&!p.fal&&mov?`Setor com vaga em aberto · coberto hoje (${mov}/${p.pv} lojas)`:"Setor com vaga em aberto · fora da conferência"}
+  if(FER&&!(p&&(p.pv||0)>0)){lv="m";st=`Feriado (${FER.nome}) · sem roteiro esperado hoje`}
+  else if(/^CONTRATAR/i.test(String(x.col||""))){lv=p&&!p.fal&&mov?"g":"m";st=p&&!p.fal&&mov?`Setor com vaga em aberto · coberto hoje (${mov}/${p.pv} lojas)`:"Setor com vaga em aberto · fora da conferência"}
   else if(esc_){
    if(af){lv="r";st=`Escalado hoje, mas está afastado na Rock-at (${tc(af[2])})`}
    else if(p&&p.fal){const tp=ausTipo(p.fal);lv=tp==="fo"?"a":"r";st=tp==="fo"?"Escalado hoje, mas a Rock-at registrou folga":`Escalado hoje, mas com ${AUSN[tp].toLowerCase()} na Rock-at`}
@@ -1758,7 +1775,7 @@ function escHoje(){
   return {x,esc_,lv,st}});
  const bad=R.filter(r=>r.lv==="r"||r.lv==="a").sort((a,b)=>(a.lv==="r"?0:1)-(b.lv==="r"?0:1)),ok=R.filter(r=>r.lv==="g"||r.lv==="m"),nE=R.filter(r=>r.esc_).length;
  const row=r=>`<div class="dr" style="--c:var(--${r.lv==="r"?"rd":r.lv==="a"?"am":r.lv==="g"?"gn":"ln"})"><div><h3>${esc(nm2(r.x.col||r.x.setor))} <span class="s">· ${esc(r.x.sup||"SP")} · ${esc(String(r.x.setor||"").replace(/^DUCOCO\s+/i,""))}${r.x.polo?" · "+esc(r.x.polo):""}</span></h3><div class="s">${esc(r.st)}</div></div><div class="dno"><b style="font-size:13px;color:var(--${r.esc_?"ink":"am"})">${r.esc_?"Escalado":"Folga"}</b><small>na escala</small></div></div>`;
- return `<div class="panel" id="eshj" style="margin-bottom:18px"><div class="ph"><h2>Escala de hoje × Rock-at</h2><span>${esc(DN[di])}, ${hj} · ${nE} ${pl(nE,"escalado","escalados")} · ${R.length-nE} de folga · ${lidoHoje?"Rock-at lida às "+esc(D.gerado||""):"sem leitura de hoje ainda"}</span></div>
+ return `<div class="panel" id="eshj" style="margin-bottom:18px"><div class="ph"><h2>Escala de hoje × Rock-at</h2><span>${esc(DN[di])}, ${hj} · ${nE} ${pl(nE,"escalado","escalados")} · ${R.length-nE} de folga · ${lidoHoje?"Rock-at lida às "+esc(D.gerado||""):"sem leitura de hoje ainda"}${FER?" · feriado: "+esc(FER.nome):""}</span></div>
  <div class="sum"><div><small>Não bate com a Rock-at</small><b class="${bad.length?"neg":"pos"}">${bad.length}</b><small>${R.filter(r=>r.lv==="r").length} para agir · ${R.filter(r=>r.lv==="a").length} para conferir</small></div><div><small>Escalados em campo</small><b>${R.filter(r=>r.esc_&&r.lv==="g").length} de ${nE}</b></div><div><small>Folgas confirmadas</small><b>${R.filter(r=>!r.esc_&&r.lv==="g").length} de ${R.length-nE}</b></div></div>
  <div class="dsec"><div class="dsh r">Não bate com a Rock-at <span>a escala diz uma coisa, a Rock-at mostra outra</span></div>${bad.map(row).join("")||`<div class="empty">${lidoHoje?"Tudo bate com a Rock-at hoje.":"Sem leitura da Rock-at de hoje: o cruzamento aparece depois da primeira busca do dia."}</div>`}</div>
  <details class="dsec"><summary class="dsh" style="cursor:pointer;color:var(--gn)">Conferido <span>${ok.length} ${pl(ok.length,"promotor","promotores")} · clique para ver</span></summary>${ok.map(row).join("")}</details>
