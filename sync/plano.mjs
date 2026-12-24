@@ -54,7 +54,7 @@ await db.query("begin transaction read only");
 const q = async (s, p) => (await db.query(s, p)).rows;
 
 const vis = await q(`select user_id, colaborador_nome nome, setor, colaborador_perfil perfil, pdv_uf_sigla uf, pdv_nome loja, pdv_cnpj cnpj, pdv_cidade cidade,
-  visita_status st, visita_fora_roteiro fora, nullif(visita_check_in_manual,'') ci, nullif(visita_check_out_manual,'') co, nullif(visita_check_in_automatico,'') cia, visita_justificativa_motivo motivo
+  visita_status st, visita_fora_roteiro fora, nullif(visita_check_in_manual,'') ci, nullif(visita_check_out_manual,'') co, nullif(visita_check_in_automatico,'') cia, visita_justificativa_motivo motivo, (coalesce(visita_justificativa_obs,'') ~* 'atest') atest
   from public.pdvq_visitas where ambiente_nome='DUCOCO' and visita_data=$1::date and pdv_uf_sigla = any($2) and colaborador_nome not ilike 'CONTRATAR%'
   order by colaborador_nome, nullif(visita_check_in_manual,'') nulls last`, [hoje, UFS]);
 // loja identificada pelo NOME (22/12/2026): o campo cnpj passa a guardar a chave do nome; o CNPJ real fica em cj só para achar a coordenada
@@ -92,7 +92,8 @@ for (const [full, L] of Object.entries(porP)) {
   const and = L.filter(v => v.st === "Em Progresso");
   const comCI = L.filter(v => v.ci);
   const todasJust = pv > 0 && rot.every(v => v.st === "Justificada");
-  const fal = todasJust ? String(rot[0].motivo || "justificada").toLowerCase() : null;
+  // só a marca "atestado" sai da observação (o texto livre não é guardado)
+  const fal = todasJust ? String(rot[0].motivo || "justificada").toLowerCase() + (rot.some(v => v.atest) ? " · atestado" : "") : null;
   const sc = !comCI.length && !todasJust ? 1 : 0;
   // posição atual = última loja com check-in
   const ult = [...comCI].sort((a, b) => toMin(a.ci) - toMin(b.ci)).pop();
