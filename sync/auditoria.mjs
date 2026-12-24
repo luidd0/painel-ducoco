@@ -13,8 +13,11 @@
 //  Cadastro: coordenada da loja zerada ou a mais de 50 km do check-in = cadastro inválido; check-ins de 2+ promotores
 //  diferentes concordando entre si (até 150 m) e longe do cadastro = provável cadastro errado. Nesses casos a distância
 //  não acusa o promotor (vira observação).
-//  Fotos: ausente = atenção; escura, cor sólida (lente tapada) ou tremida = errada (análise automática da imagem);
-//  o restante fica "a revisar" (chão, céu, carro e afins só a revisão humana pega).
+//  Fotos (revisto em 24/12/2026 com o Luiz): sem foto = CRÍTICO, salvo visita de hoje com menos de 90 min (aguardando sincronização).
+//  Escura, cor sólida (lente tapada) ou tremida = errada (automático, crítico). O resto passa pela IA (se houver ANTHROPIC_API_KEY):
+//  IA marca correta/incorreta pelo padrão em config/padrao_fotos (book de fotos boas); incorreta pela IA = atenção; revisão humana
+//  no painel (config/revisao_fotos) vale sobre tudo: incorreta confirmada = crítico, correta = ok.
+//  Pesquisas: pdvq_atividades por visita (respondidas / previstas), para mostrar 9/9, 7/9...
 // Duas auditorias separadas na mesma leitura:
 //  GPS (onde a pessoa estava): latitude do check-in x loja, entrada/saída automática, tempo pelo GPS, GPS fixo, remoto, cadastro.
 //  Check-in e check-out (como marcou): horários x jornada (atraso após 07:40; saída 30+ min antes do fim: 16h, sáb 11h),
@@ -27,7 +30,7 @@ import sharp from "sharp";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 
-const UF = "SP", DIAS = 14, R_DENTRO = 200, R_CINZA = 500, MAX_FOTOS_POR_RODADA = 160;
+const UF = "SP", DIAS = 14, R_DENTRO = 200, R_CINZA = 500, MAX_FOTOS_POR_RODADA = 160, MAX_IA_POR_RODADA = 80, IA_MODELO = process.env.IA_MODELO || "claude-haiku-5-5";
 const semAc = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const chave = s => semAc(s).toUpperCase().replace(/\s+-\s+(SP|PR|SC|RS|RJ|MG)\s*$/, "").replace(/\s+/g, " ").trim();
 const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
@@ -55,8 +58,13 @@ const VS = (await db.query(`select visita_id id, colaborador_nome nome, setor, c
   nullif(visita_foto_check_in,'') fci, nullif(visita_foto_check_out,'') fco, visita_justificativa_motivo motivo
   from public.pdvq_visitas where ambiente_nome='DUCOCO' and pdv_uf_sigla=$1 and visita_data between $2::date and $3::date`, [UF, ini, hoje])).rows;
 const PDV = (await db.query(`select nome, latitude la, longitude lo from public.pdvq_base_pdvs where uf::text=$1`, [UF])).rows;
+// pesquisas por visita (formulários do dia na loja): respondidas x previstas
+const ATI = (await db.query(`select colaborador nome, pdv_nome loja, visita_data::text d, formulario_nome f, tarefa_status s
+  from public.pdvq_atividades where ambiente_nome='DUCOCO' and pdv_uf_sigla::text=$1 and visita_data between $2::date and $3::date`, [UF, ini, hoje])).rows;
 await db.query("rollback"); await db.end();
 
+const PQK = {}; for (const a of ATI) { const k = a.nome + "|" + chave(a.loja) + "|" + a.d, x = (PQK[k] ||= { t: 0, r: 0, f: [] }); x.t++;
+  if (/^sim/i.test(a.s || "")) x.r++; else { const m = semAc(a.f || "").toUpperCase().match(/-\s*(\w+)\s*-\s*(.+?)\s*\(/); x.f.push(m ? (m[1][0] + m[1].slice(1).toLowerCase()) + " · " + m[2][0] + m[2].slice(1).toLowerCase() : String(a.f || "").slice(0, 40)); } }
 const LJ = {}; for (const p of PDV) { const la = +p.la, lo = +p.lo; LJ[chave(p.nome)] = { la: isFinite(la) && la ? la : null, lo: isFinite(lo) && lo ? lo : null }; }
 // só visitas com check-in (as demais não têm GPS para auditar); promotores ativos e fora vagas
 const V = VS.filter(v => v.ci && !/^CONTRATAR/i.test(v.nome || "")).map(v => ({ ...v, k: chave(v.loja), g: coord(v.gps) }));
@@ -82,14 +90,49 @@ async function analisa(u) {
 let feitas = 0; const fila = urls.slice(0, MAX_FOTOS_POR_RODADA);
 await Promise.all(Array.from({ length: 4 }, async () => { while (fila.length) { const u = fila.shift(); C[u] = { ...(await analisa(u)), t: hoje }; feitas++; } }));
 for (const u of Object.keys(C)) if (C[u].t < ini) delete C[u]; // cache só do período
-const fotoSt = u => {
-  if (!u) return { st: "ausente", mot: "Sem foto" };
+// ---------- IA: foto correta x incorreta pelo padrão (book de fotos boas em config/padrao_fotos) ----------
+const ini7 = new Date(Date.parse(hoje + "T12:00:00Z") - 6 * 864e5).toISOString().slice(0, 10);
+const PADRAO_PADRAO = "Check-in: foto tirada na chegada, mostrando a loja (fachada com o nome, entrada ou o interior da loja/área de vendas). " +
+  "Check-out: foto tirada na saída, mostrando a loja ou a área trabalhada (gôndola, ponto extra, produtos Ducoco/Frooty/NotCo). " +
+  "Incorreta: carro, rua, estacionamento sem a loja, chão, céu, parede, roupa/uniforme, selfie sem a loja, tela de celular, foto escura ou sem conteúdo.";
+const padDoc = await fsdb.doc("config/padrao_fotos").get(), PAD = padDoc.exists ? padDoc.data() : {};
+const PADRAO = String(PAD.texto || PADRAO_PADRAO), PADV = PAD.versao || 0;
+const revDoc = await fsdb.doc("config/revisao_fotos").get(), REV = revDoc.exists ? revDoc.data() : {};
+const tipoUrl = {}; for (const v of V) { if (v.fci) tipoUrl[v.fci] ||= "check-in"; if (v.fco) tipoUrl[v.fco] ||= "check-out"; }
+let iaFeitas = 0, iaErro = "";
+async function iaFoto(u, tipo) {
+  const r = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error("foto " + r.status);
+  const img = await sharp(Buffer.from(await r.arrayBuffer())).rotate().resize(640, 640, { fit: "inside" }).jpeg({ quality: 70 }).toBuffer();
+  const body = { model: IA_MODELO, max_tokens: 120, messages: [{ role: "user", content: [
+    { type: "image", source: { type: "base64", media_type: "image/jpeg", data: img.toString("base64") } },
+    { type: "text", text: `Você audita fotos de ${tipo} de promotores de merchandising em supermercados/atacarejos.\nPadrão esperado: ${PADRAO}\n` +
+      `Responda só com JSON: {"ok": true|false, "motivo": "até 8 palavras em português dizendo o que a foto mostra"}.` }] }] };
+  const x = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: AbortSignal.timeout(40000),
+    headers: { "content-type": "application/json", "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" }, body: JSON.stringify(body) });
+  if (!x.ok) throw new Error("IA " + x.status);
+  const j = await x.json(), txt = (j.content || []).map(c => c.text || "").join(""), m = txt.match(/\{[\s\S]*\}/);
+  const o = m ? JSON.parse(m[0]) : null; if (!o || typeof o.ok !== "boolean") throw new Error("resposta");
+  return { ok: o.ok, mot: String(o.motivo || "").slice(0, 80), v: PADV };
+}
+if (process.env.ANTHROPIC_API_KEY) {
+  const autoErr = f => f && !f.e && (f.l < 35 || f.s < 14 || f.b < 60);
+  const fa = Object.keys(tipoUrl).filter(u => C[u] && !C[u].e && !autoErr(C[u]) && (!C[u].ia || C[u].ia.v !== PADV) && C[u].t >= ini7).slice(0, MAX_IA_POR_RODADA);
+  await Promise.all(Array.from({ length: 4 }, async () => { while (fa.length) { const u = fa.shift(); try { C[u].ia = await iaFoto(u, tipoUrl[u]); iaFeitas++; } catch (e) { iaErro = String(e.message || e).slice(0, 40); } } }));
+}
+const agoraMin = (() => { const b = new Date(Date.now() - 3 * 3600e3); return b.getUTCHours() * 60 + b.getUTCMinutes(); })();
+// st: ok | erro | ausente | aguardando | revisar · por: humano | ia | auto
+const fotoSt = (u, v, k) => {
+  const rv = REV[v.id + "_" + k];
+  if (!u) { const ref = min(k === "in" ? v.ci : (v.co || v.ci)); if (v.d === hoje && ref != null && agoraMin - ref < 90) return { st: "aguardando", mot: "Aguardando sincronização da foto" };
+    return { st: "ausente", mot: "Sem foto" }; }
+  if (rv && (rv.s === "ok" || rv.s === "x")) return { st: rv.s === "ok" ? "ok" : "erro", mot: rv.s === "ok" ? "Correta (revisada)" : "Incorreta (revisada)" + (rv.m ? ": " + rv.m : ""), url: u, por: "humano" };
   const f = C[u]; if (!f) return { st: "revisar", mot: "Análise pendente", url: u };
   if (f.e) return { st: "revisar", mot: "Não foi possível abrir a foto", url: u };
-  if (f.l < 35) return { st: "erro", mot: "Foto escura/preta", url: u };
-  if (f.s < 14) return { st: "erro", mot: f.c > 60 ? "Lente tapada (cor sólida)" : "Imagem sem conteúdo (cor sólida)", url: u };
-  if (f.b < 60) return { st: "erro", mot: "Foto tremida/borrada", url: u };
-  return { st: "revisar", mot: "Conferir se mostra a fachada da loja", url: u };
+  if (f.l < 35) return { st: "erro", mot: "Foto escura/preta", url: u, por: "auto" };
+  if (f.s < 14) return { st: "erro", mot: f.c > 60 ? "Lente tapada (cor sólida)" : "Imagem sem conteúdo (cor sólida)", url: u, por: "auto" };
+  if (f.b < 60) return { st: "erro", mot: "Foto tremida/borrada", url: u, por: "auto" };
+  if (f.ia) return { st: f.ia.ok ? "ok" : "erro", mot: (f.ia.ok ? "Correta pela IA" : "Incorreta pela IA") + (f.ia.mot ? ": " + f.ia.mot : ""), url: u, por: "ia" };
+  return { st: "revisar", mot: "Aguardando análise da IA", url: u };
 };
 
 // ---------- regras ----------
@@ -153,18 +196,22 @@ const out = V.map(v => {
     else if (gap != null && dl != null && dl > 1000 && gap <= 2) add(3, "cc_mesmo_minuto", `Check-out em ${v.ant.loja.replace(/ - SP$/, "")} e check-in aqui ${gap <= 0 ? "no mesmo minuto" : "em " + Math.round(gap) + " min"}, com ${fm(dl)} entre as lojas`);
     else if (gap != null && dl != null && dl > 2000 && dl / 1000 / (gap / 60) > 80) add(3, "cc_deslocamento", `${fm(dl)} entre as lojas em ${Math.round(gap)} min (${Math.round(dl / 1000 / (gap / 60))} km/h): deslocamento impossível`);
     v.desl = dl != null && gap != null ? { km: +(dl / 1000).toFixed(1), min: Math.round(gap) } : null; }
-  const fotos = { in: fotoSt(v.fci), out: completa || v.co ? fotoSt(v.fco) : null };
+  const fotos = { in: fotoSt(v.fci, v, "in"), out: completa || v.co ? fotoSt(v.fco, v, "out") : null };
   for (const [k, n] of [["in", "check-in"], ["out", "check-out"]]) { const f = fotos[k]; if (!f) continue;
-    if (f.st === "ausente") add(2, `cc_foto_${k}_ausente`, `Sem foto de ${n}`); else if (f.st === "erro") add(2, `cc_foto_${k}_erro`, `Foto de ${n}: ${f.mot.toLowerCase()}`); }
+    if (f.st === "ausente") add(3, `cc_foto_${k}_ausente`, `Sem foto de ${n}`);
+    else if (f.st === "aguardando") add(1, `cc_foto_${k}_sync`, `Foto de ${n} ainda não sincronizada`);
+    else if (f.st === "erro") add(f.por === "ia" ? 2 : 3, `cc_foto_${k}_erro`, `Foto de ${n} incorreta: ${f.mot.replace(/^Incorreta( pela IA| \(revisada\))?:?\s*/i, "").toLowerCase() || "fora do padrão"}`); }
+  const pq = PQK[v.nome + "|" + v.k + "|" + v.d] || null;
+  if (pq && pq.t && pq.r < pq.t && (completa || v.co)) add(1, "cc_pesquisa", `Pesquisas ${pq.r}/${pq.t} respondidas`);
   A.sort((a, b) => b[0] - a[0]);
   const g = A.length ? A[0][0] : 0, gx = f => Math.max(0, ...A.filter(a => f(a[1])).map(a => a[0])), cc = c => c.startsWith("cc_");
   return { id: v.id, d: v.d, nome: v.nome, setor: v.setor || "", sup: v.sup || "", loja: v.loja, cid: v.cidade || "", ordem: v.ordem, st: v.st, fora: v.fora,
     ci: hm(v.ci), co: hm(v.co), cia: hm(v.cia), coa: hm(v.coa), tlm: hm(v.tlm), tla: hm(v.tla), dci: v.dci, dmin: v.dmin, fx, gps: v.g.lo != null ? [+v.g.la.toFixed(6), +v.g.lo.toFixed(6)] : null, lat: v.g.la != null ? +v.g.la.toFixed(6) : null,
-    pdv: v.p.la != null ? [v.p.la, v.p.lo] : null, ender: [v.ender, v.num, v.bairro, v.cep].filter(Boolean).join(", "), fotos, desl: v.desl || null, g: G[g], gg: G[gx(c => !cc(c))], gc: G[gx(cc)], al: A.map(([a, c, t]) => ({ g: G[a], c, t, a: cc(c) ? "cc" : "gps" })) };
+    pdv: v.p.la != null ? [v.p.la, v.p.lo] : null, ender: [v.ender, v.num, v.bairro, v.cep].filter(Boolean).join(", "), fotos, pq: pq ? [pq.r, pq.t, pq.f.slice(0, 6)] : null, desl: v.desl || null, g: G[g], gg: G[gx(c => !cc(c))], gc: G[gx(cc)], al: A.map(([a, c, t]) => ({ g: G[a], c, t, a: cc(c) ? "cc" : "gps" })) };
 });
 
 const meta = { ini, fim: hoje, lida_em: new Date().toISOString(), raio: { dentro: R_DENTRO, cinza: R_CINZA }, visitas: out.length, versao_regras: 2,
-  formato_gps: fmt, fotos_analisadas_agora: feitas, fotos_pendentes: Math.max(0, urls.length - feitas), versao: 1 };
+  formato_gps: fmt, ia: { ativa: !!process.env.ANTHROPIC_API_KEY, modelo: IA_MODELO, feitas: iaFeitas, padrao_versao: PADV, book: !!padDoc.exists }, fotos_analisadas_agora: feitas, fotos_pendentes: Math.max(0, urls.length - feitas), versao: 1 };
 const resumo = `auditoria GPS: ${out.length} visitas (${ini} a ${hoje}) · ` + G.map(g => `${g} ${out.filter(o => o.g === g).length}`).join(" · ") +
   ` · coordenada do check-in: ${fmt.dois} lat+lng, ${fmt.so_lat} só latitude, ${fmt.vazio} vazias · fotos analisadas agora ${feitas}, pendentes ${meta.fotos_pendentes}` +
   `\nalertas: ` + Object.entries(out.flatMap(o => o.al.map(a => a.c)).reduce((o, c) => (o[c] = (o[c] || 0) + 1, o), {})).sort((a, b) => b[1] - a[1]).map(([c, n]) => c + " " + n).join(" · ") +
@@ -172,7 +219,7 @@ const resumo = `auditoria GPS: ${out.length} visitas (${ini} a ${hoje}) · ` + G
   Object.entries(V.reduce((o, v) => (o[String(v.tipo)] = (o[String(v.tipo)] || 0) + 1, o), {})).map(([t, n]) => t + " " + n).join(", ") +
   `\nGPS: ` + G.map(g => `${g} ${out.filter(o => o.gg === g).length}`).join(" · ") + ` | check-in/out: ` + G.map(g => `${g} ${out.filter(o => o.gc === g).length}`).join(" · ") +
   ` · status: ` + Object.entries(V.reduce((o, v) => (o[String(v.st)] = (o[String(v.st)] || 0) + 1, o), {})).map(([t, n]) => t + " " + n).join(", ") +
-  ` · fotos erradas (auto) ${Object.values(C).filter(f => !f.e && (f.l < 35 || f.s < 14 || f.b < 60)).length}/${Object.keys(C).length}`;
+  ` · IA ${process.env.ANTHROPIC_API_KEY ? `ativa: ${iaFeitas} fotos agora${iaErro ? ", último erro " + iaErro : ""}` : "sem chave"} · pesquisas ligadas ${out.filter(o => o.pq).length}/${out.length} · fotos erradas (auto) ${Object.values(C).filter(f => !f.e && (f.l < 35 || f.s < 14 || f.b < 60)).length}/${Object.keys(C).length}`;
 console.log(resumo);
 if (process.env.GITHUB_STEP_SUMMARY) (await import("node:fs")).appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n### Auditoria GPS\n${resumo}\n`);
 if (!process.env.SO_TESTE) {
