@@ -98,7 +98,7 @@ const PADRAO_PADRAO = "Check-in: foto tirada na chegada, mostrando a loja (facha
 const padDoc = await fsdb.doc("config/padrao_fotos").get(), PAD = padDoc.exists ? padDoc.data() : {};
 const PADRAO = String(PAD.texto || PADRAO_PADRAO), PADV = PAD.versao || 0;
 const revDoc = await fsdb.doc("config/revisao_fotos").get(), REV = revDoc.exists ? revDoc.data() : {};
-const tipoUrl = {}; for (const v of V) { if (v.fci) tipoUrl[v.fci] ||= "check-in"; if (v.fco) tipoUrl[v.fco] ||= "check-out"; }
+const tipoUrl = {}, diaUrl = {}; for (const v of V) { if (v.fci) { tipoUrl[v.fci] ||= "check-in"; diaUrl[v.fci] = v.d; } if (v.fco) { tipoUrl[v.fco] ||= "check-out"; diaUrl[v.fco] = v.d; } }
 let iaFeitas = 0, iaErro = "";
 // IA GRATUITA (CLIP, código aberto, roda aqui no GitHub Actions): compara cada foto com o book (config/padrao_fotos, treinado no repositório privado)
 const IA_ATIVA = !!(PAD.book && PAD.txt && PAD.limite);
@@ -125,7 +125,8 @@ if (IA_ATIVA) {
       return { ok, mot: ok ? "parece fachada da loja" : "parece " + ROT[bi][1], p: +pok.toFixed(2), k: +knn.toFixed(3), v: PADV };
     };
     const autoErr = f => f && !f.e && (f.l < 35 || f.s < 14 || f.b < 60);
-    const fa = Object.keys(tipoUrl).filter(u => C[u] && !C[u].e && !autoErr(C[u]) && (!C[u].ia || C[u].ia.v !== PADV) && C[u].t >= ini7).slice(0, MAX_IA_POR_RODADA);
+    const fa = Object.keys(tipoUrl).filter(u => C[u] && !C[u].e && !autoErr(C[u]) && (!C[u].ia || C[u].ia.v !== PADV) && (diaUrl[u] || "") >= ini7)
+      .sort((a, b) => (diaUrl[b] || "").localeCompare(diaUrl[a] || "")).slice(0, MAX_IA_POR_RODADA); // mais recentes primeiro
     for (const u of fa) { try { C[u].ia = await iaFoto(u); iaFeitas++; } catch (e) { iaErro = String(e.message || e).slice(0, 40); } }
   } catch (e) { iaErro = "modelo: " + String(e.message || e).slice(0, 40); }
 }
