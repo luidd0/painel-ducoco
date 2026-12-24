@@ -72,6 +72,13 @@ const geo = {};
   for (const v of vis) if (!geo[v.cnpj] && porCj[v.cj]) geo[v.cnpj] = porCj[v.cj]; }
 const nomes = [...new Set(vis.map(v => v.nome))];
 const cad = Object.fromEntries((await q(`select nome, max(celular) cel, max(setor) setor from public.pdvq_base_promotores where ambiente='DUCOCO' and nome = any($1) group by 1`, [nomes])).map(r => [r.nome, r]));
+// afastamentos vigentes hoje (cadastro + histórico de afastamento da Rock-at), para cruzar com a escala 5x2
+const dt = "case when %s ~ '^\\d{2}/\\d{2}/\\d{4}' then to_date(left(%s,10),'DD/MM/YYYY') end";
+const afRows = await q(`select nome n, setor s, motivo_afastamento m, 'cadastro' o from public.pdvq_base_promotores
+  where ambiente='DUCOCO' and coalesce(ativo,'SIM')='SIM' and afastado='SIM' and nome not ilike 'CONTRATAR%'
+  union all select h."Colaborador", p.setor, h."Motivo", 'historico' from public.pdvq_historico_afastamento h
+  left join public.pdvq_base_promotores p on p.nome=h."Colaborador" and p.ambiente='DUCOCO'
+  where h."Ambiente"='DUCOCO' and ${dt.replace(/%s/g, 'h."Data_Inicio"')} <= $1::date and ${dt.replace(/%s/g, 'h."Data_Fim"')} >= $1::date`, [hoje]);
 await db.query("rollback"); await db.end();
 
 // por promotor
@@ -138,17 +145,19 @@ for (const [full, L] of Object.entries(porP)) {
     if (v.st === "Completa" && a != null && b != null && b - a < 30) CURTAS.push([n, nomeLoja(v.loja), v.ci.slice(0, 5), b - a, tip[v.cnpj] ?? null]); }
   if (pv && f === pv && !and.length) { const lastOut = Math.max(...rot.map(v => toMin(v.co) ?? 0)); if (lastOut && FIM - lastOut >= 60) CEDO.push([n, fmt(lastOut), FIM - lastOut]); }
 }
+const AF = []; { const vis2 = new Set(); for (const r of afRows) { const k = r.n + "|" + (r.m || ""); if (vis2.has(k)) continue; vis2.add(k);
+  AF.push([nomeCurto(r.n), r.s ? setorCurto(r.s) : "", String(r.m || "afastado"), r.o]); FULL[nomeCurto(r.n)] ||= r.n; } }
 const rk = { r: 0, a: 1, g: 2 };
 const idx = P.map((p, i) => i).sort((i, j) => rk[P[i].lv] - rk[P[j].lv] || P[i].saldo - P[j].saldo);
 const cortes = ["08:30", "11:00", "13:30", "15:30"].filter(c => toMin(c) <= nowMin);
 const dados = {
   D: { dia: hoje.split("-").reverse().join("/"), gerado: process.env.DIA ? "23:59" : hhmm(agoraBR), corte: cortes.pop() || "08:30", fim: fmt(FIM),
-    P: idx.map(i => P[i].row), CEDO: CEDO.sort((a, b) => b[2] - a[2]), CURTAS: CURTAS.sort((a, b) => a[3] - b[3]), FORM: [] },
+    P: idx.map(i => P[i].row), AF, CEDO: CEDO.sort((a, b) => b[2] - a[2]), CURTAS: CURTAS.sort((a, b) => a[3] - b[3]), FORM: [] },
   FULL, PLD, ROTD, CID: idx.map(i => CID[i]),
   fonte: { dia: hoje, agora: hhmm(agoraBR), view: true, gerado_em: new Date().toISOString() },
 };
 
-const resumo = `${hoje} ${dados.D.gerado} · ${P.length} promotores · r ${P.filter(p => p.lv === "r").length} · a ${P.filter(p => p.lv === "a").length} · g ${P.filter(p => p.lv === "g").length} · curtas ${CURTAS.length} · cedo ${CEDO.length} · lojas sem tempo típico ${lojasK.filter(c => tip[c] == null).length}/${lojasK.length} · sem coordenada ${lojasK.filter(c => !geo[c]).length}`;
+const resumo = `${hoje} ${dados.D.gerado} · ${P.length} promotores · r ${P.filter(p => p.lv === "r").length} · a ${P.filter(p => p.lv === "a").length} · g ${P.filter(p => p.lv === "g").length} · afastados hoje ${AF.length} · curtas ${CURTAS.length} · cedo ${CEDO.length} · lojas sem tempo típico ${lojasK.filter(c => tip[c] == null).length}/${lojasK.length} · sem coordenada ${lojasK.filter(c => !geo[c]).length}`;
 console.log(resumo);
 // o resumo público mostra só números (o repositório é público: nada de nomes nos registros)
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Leitura\n${resumo}\n`);
