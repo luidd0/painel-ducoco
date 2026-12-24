@@ -79,6 +79,8 @@ jobs:
         continue-on-error: true
         run: node auditoria.mjs || { echo "Rock-at lenta, nova tentativa em 45 s"; sleep 45; node auditoria.mjs; }
         env:
+          # IA das fotos: só roda se o segredo ANTHROPIC_API_KEY existir no repositório
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           DB_USER: ${{ secrets.DB_USER }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
