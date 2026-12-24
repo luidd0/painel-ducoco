@@ -46,7 +46,7 @@ const linhas = ROT.filter(r => r.loja && (r.ativo !== false || /^CONTRATAR/i.tes
 const cidS = {}; for (const r of linhas) { const c = (cidS[r.s] ||= {}); c[r.cidade] = (c[r.cidade] || 0) + 1; }
 const topCid = s => Object.entries(cidS[s] || {}).sort((a, b) => b[1] - a[1]).map(([c]) => c);
 const tc = s => String(s || "").toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
-const poloDe = s => POLO0[s] || (topCid(s)[0] ? tc(topCid(s)[0]) : "Sem polo");
+const poloDe = s => (E[s] && E[s].polo) || POLO0[s] || (topCid(s)[0] ? tc(topCid(s)[0]) : "Sem polo");
 const supDe = s => (E[s] && E[s].sup) || "SP";
 
 // por loja
