@@ -7,6 +7,8 @@
 //  Check-in na loja anterior: check-in a até 200 m da loja da visita anterior do dia e fora do raio da loja atual.
 //  GPS fixo: a mesma coordenada (10+ casas decimais, texto idêntico) em 3+ check-ins do promotor.
 //  Check-in remoto recorrente: a mais de 2 km da loja e a até 300 m de outro check-in remoto do mesmo promotor.
+//  Pouco tempo pelo GPS: tempo automático < 50% do manual = atenção; < 25% = crítico (só com entrada e saída automáticas).
+//  A view traz só a LATITUDE do check-in: a distância usada é a mínima (norte-sul); pega quem está longe, nunca acusa por engano.
 //  Sem detecção automática: a Rock-at não registrou entrada/saída automática (GPS) na loja, só a marcação manual.
 //  Cadastro: coordenada da loja zerada ou a mais de 50 km do check-in = cadastro inválido; check-ins de 2+ promotores
 //  diferentes concordando entre si (até 150 m) e longe do cadastro = provável cadastro errado. Nesses casos a distância
@@ -121,7 +123,8 @@ const out = V.map(v => {
   if (!v.cia) add(2, "sem_auto_in", "A Rock-at não detectou entrada automática (GPS) na loja: só check-in manual");
   if (completa && v.co && !v.coa) add(2, "sem_auto_out", "A Rock-at não detectou saída automática (GPS) da loja: só check-out manual");
   const tm = min(v.tlm), ta = min(v.tla);
-  if (tm != null && ta != null && tm >= 30 && ta < tm * 0.5) add(3, "tempo_gps_baixo", `Pelo GPS ficou ${hm(v.tla) || Math.round(ta) + " min"} na loja, contra ${hm(v.tlm)} marcado`);
+  if (v.cia && v.coa && tm != null && ta != null && tm >= 30 && ta < tm * 0.5)
+    add(ta < tm * 0.25 ? 3 : 2, "tempo_gps_baixo", `Pelo GPS ficou ${hm(v.tla) || Math.round(ta) + " min"} na loja, contra ${hm(v.tlm)} marcado (${Math.round(100 * ta / tm)}%)`);
   const dAnt = v.ant && v.ant.p.la != null && v.g.la != null ? (v.g.lo != null ? hv(v.ant.p.la, v.ant.p.lo, v.g.la, v.g.lo) : Math.round(Math.abs(v.g.la - v.ant.p.la) * 111320)) : null;
   const dAqui = v.dci ?? v.dmin;
   if (dAnt != null && dAqui != null && dAqui > R_CINZA && !cad && dAnt <= (v.g.lo != null ? R_DENTRO : 100) && v.ant.k !== v.k)

@@ -49,7 +49,7 @@ tr.l{cursor:pointer}tr.l:hover td{background:var(--pn2)}
 .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tg{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11.5px;font-weight:600;white-space:nowrap}
 .g-critico{background:var(--rdb);color:var(--rd)}.g-atencao{background:var(--amb);color:var(--am)}.g-observacao{background:var(--blb);color:var(--bl)}.g-ok{background:var(--gnb);color:var(--gn)}
-.f-dentro{color:var(--gn)}.f-cinza{color:var(--am)}.f-fora,.f-sem_gps{color:var(--rd)}
+.f-dentro,.f-lat_ok{color:var(--gn)}.f-cinza{color:var(--am)}.f-fora,.f-sem_gps{color:var(--rd)}
 .mini{display:flex;gap:3px;flex-wrap:wrap}.mini i{width:14px;height:7px;border-radius:2px}
 tr.det td{background:var(--pn2);padding:12px}
 .dg{display:grid;grid-template-columns:260px minmax(0,1fr) minmax(0,1fr);gap:14px}
@@ -79,11 +79,12 @@ try{document.documentElement.dataset.theme=localStorage.t||"dark"}catch(e){}
 $("#tema").onclick=()=>{const m=document.documentElement.dataset.theme==="dark"?"light":"dark";document.documentElement.dataset.theme=m;try{localStorage.t=m}catch(e){}};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const G=["critico","atencao","observacao","ok"],GN={critico:"Crítico",atencao:"Atenção",observacao:"Observação",ok:"OK"},GC={critico:"var(--rd)",atencao:"var(--am)",observacao:"var(--bl)",ok:"var(--gn)"};
-const FN={dentro:"dentro",cinza:"zona cinza",fora:"fora",sem_gps:"sem GPS"};
+const FN={dentro:"dentro",cinza:"zona cinza",fora:"fora",sem_gps:"sem GPS",lat_ok:"perto, pela latitude"};
 const AL={ci_fora:"Check-in fora da loja",ci_cinza:"Check-in na zona cinza",ci_sem_gps:"Check-in sem GPS",sem_auto_in:"Sem entrada automática (GPS)",sem_auto_out:"Sem saída automática (GPS)",tempo_gps_baixo:"Pouco tempo na loja pelo GPS",troca_loja:"Check-in ainda na loja anterior",coord_identica:"GPS fixo (coordenada idêntica)",remoto_recorrente:"Check-in remoto recorrente",foto_in_ausente:"Sem foto de check-in",foto_out_ausente:"Sem foto de check-out",foto_in_erro:"Foto de check-in errada",foto_out_erro:"Foto de check-out errada",cadastro:"Cadastro da loja"};
 const dBR=d=>d.slice(8,10)+"/"+d.slice(5,7),DS=d=>["dom","seg","ter","qua","qui","sex","sáb"][new Date(d+"T12:00").getDay()];
 const nc=n=>String(n||"").split(" ").slice(0,2).map(w=>w[0]+w.slice(1).toLowerCase()).join(" ");
 const dist=m=>m==null?"sem GPS":m>=1000?(m/1000).toFixed(1).replace(".",",")+" km":m+" m";
+const dv=v=>v.dci!=null?dist(v.dci):v.dmin!=null?"≥ "+dist(v.dmin):"sem GPS",dd=v=>v.dci??v.dmin;
 const lj=s=>String(s||"").replace(/ - SP$/,"");
 let D,V,V7,R,dias7,ord={k:"g",d:1};
 
@@ -118,7 +119,7 @@ function render(){
  </div>
  <h2>Dia a dia, contra o mesmo dia da semana anterior</h2><p class="desc">Barra = visitas do dia por gravidade. Abaixo, % de críticas do dia contra o mesmo dia da semana anterior (ex.: seg vs seg).</p>
  <div class="dias">${dias7.map(diaCard).join("")}</div>
- <h2>O que é "estar na loja"</h2><p class="desc">A Rock-at não tem raio por loja: cada loja tem uma coordenada no cadastro. Atacarejo típico em escala com os check-ins reais do período (até 560 m).</p>
+ <h2>O que é "estar na loja"</h2><p class="desc">A Rock-at não tem raio por loja: cada loja tem uma coordenada no cadastro. Atacarejo típico em escala. Como a Rock-at entrega só a latitude do check-in, as contagens ao lado usam a distância mínima (norte-sul).</p>
  <div class="grid2"><div class="panel">${raioSVG()}</div><div>${faixas()}</div></div>
  <h2>Padrões de burla</h2><p class="desc">Clique num caso para abrir a visita.</p><div class="pads">${padroes()}</div>
  <h2>Por promotor</h2><p class="desc">Ordenado pela proporção de visitas críticas no período. Cada quadradinho é uma visita do dia, na cor da gravidade.</p>
@@ -153,12 +154,12 @@ function raioSVG(){const pts=V7.filter(v=>v.gps&&v.pdv&&v.dci!=null&&v.dci<=560&
  ${pts.map(v=>{const[x,y]=xy(v);return `<circle cx="${x}" cy="${-y}" r="7" fill="${v.dci<=R.dentro?"var(--gn)":v.dci<=R.cinza?"var(--am)":"var(--rd)"}" opacity=".75"/>`}).join("")}
  ${an(100,"var(--mu)","100 m",1)}${an(R.dentro,"var(--gn)",R.dentro+" m")}${an(300,"var(--mu)","300 m",1)}${an(R.cinza,"var(--rd)",R.cinza+" m")}
  <circle r="9" fill="var(--gd)" stroke="var(--pn)" stroke-width="3"/></svg>`}
-function faixas(){const B=V7.filter(v=>v.dci!=null&&!v.al.some(a=>a.c==="cadastro")),n=B.length||1,q=r=>B.filter(v=>v.dci<=r).length;
+function faixas(){const B=V7.filter(v=>dd(v)!=null&&!v.al.some(a=>a.c==="cadastro")),n=B.length||1,q=r=>B.filter(v=>dd(v)<=r).length;
  const f=(c,t,x)=>`<div class="fx"><i style="background:${c}"></i><div><b>${t}</b>${x}</div></div>`;
- return f("var(--mu)","100 m: rígido demais",`Só ${q(100)} de ${B.length} check-ins (${Math.round(100*q(100)/n)}%). O GPS oscila e a coordenada do cadastro costuma ser o meio do terreno.`)+
- f("var(--gn)",`Até ${R.dentro} m: dentro da loja`,`Prédio, estacionamento e erro normal do GPS: ${q(R.dentro)} de ${B.length} (${Math.round(100*q(R.dentro)/n)}%).`)+
+ return f("var(--mu)","100 m: rígido demais","O GPS oscila 30–80 m e a coordenada do cadastro costuma ser o meio do terreno: gente honesta cairia como fora.")+
+ f("var(--gn)",`Até ${R.dentro} m: dentro da loja`,`Prédio, estacionamento e erro normal do GPS. ${q(R.dentro)} de ${B.length} check-ins têm distância mínima até ${R.dentro} m.`)+
  f("var(--am)",`${R.dentro}–${R.cinza} m: zona cinza`,`Não acusa sozinho; pesa junto com a detecção automática e as fotos: ${q(R.cinza)-q(R.dentro)} check-ins.`)+
- f("var(--rd)",`Acima de ${R.cinza} m: fora da loja`,`${B.length-q(R.cinza)} check-ins (${Math.round(100*(B.length-q(R.cinza))/n)}%). Quando promotores diferentes concordam no mesmo ponto, vira "provável cadastro errado".`)}
+ f("var(--rd)",`Acima de ${R.cinza} m: fora da loja`,`${B.length-q(R.cinza)} check-ins (${Math.round(100*(B.length-q(R.cinza))/n)}%) estão com certeza a mais de ${R.cinza} m. Quando promotores diferentes concordam no mesmo ponto, vira "provável cadastro errado".`)}
 
 function padroes(){const P=[["troca_loja","Check-in ainda na loja anterior","O check-in da visita foi feito perto da loja anterior do dia e longe da loja atual."],
  ["coord_identica","GPS fixo","A mesma coordenada, com 10 ou mais casas decimais, em 3 ou mais check-ins. GPS real sempre varia: sinal de localização falsa."],
@@ -177,13 +178,13 @@ function ranking(){const M={};V7.forEach(v=>{const p=M[v.nome]??={n:v.nome,s:v.s
 function limpa(){["#fg","#fd","#fp","#fa","#fb"].forEach(s=>$(s).value="")}
 function tabela(){const g=$("#fg").value,d=$("#fd").value,p=$("#fp").value,a=$("#fa").value,b=$("#fb").value.toLowerCase();
  let L=V7.filter(v=>(!g||v.g===g)&&(!d||v.d===d)&&(!p||v.nome===p)&&(!a||v.al.some(x=>x.c===a||(a==="foto_out_erro"&&/foto_.*_(erro|ausente)/.test(x.c))))&&(!b||v.loja.toLowerCase().includes(b)));
- const K={g:v=>G.indexOf(v.g),d:v=>v.d+(v.ci||""),n:v=>v.nome,l:v=>v.loja,m:v=>v.dci??1e9};
+ const K={g:v=>G.indexOf(v.g),d:v=>v.d+(v.ci||""),n:v=>v.nome,l:v=>v.loja,m:v=>dd(v)??1e9};
  L.sort((x,y)=>{const A=K[ord.k](x),B=K[ord.k](y);return (A>B?1:A<B?-1:0)*ord.d||(x.d+x.ci).localeCompare(y.d+y.ci)});
  $("#cnt").textContent=`${L.length} de ${V7.length} visitas`;
  const th=(k,t,c="")=>`<th data-k="${k}" class="${c}">${t}${ord.k===k?(ord.d>0?" ↑":" ↓"):""}</th>`;
  const fc=s=>s==="erro"||s==="ausente"?"f-fora":s==="revisar"?"":"f-dentro";
  $("#tb").innerHTML=`<thead><tr>${th("g","Gravidade")}${th("d","Dia / hora")}${th("n","Promotor")}${th("l","Loja")}${th("m","Check-in x loja","num")}<th class="esc">GPS automático</th><th class="esc">Fotos</th><th class="esc">Principal alerta</th></tr></thead><tbody>`+
-  L.map(v=>`<tr class="l" data-id="${v.id}"><td><span class="tg g-${v.g}">${GN[v.g]}</span></td><td>${dBR(v.d)} ${esc(v.ci||"")}–${esc(v.co||"aberta")}</td><td>${esc(nc(v.nome))}</td><td>${esc(lj(v.loja))}</td><td class="num f-${v.fx}">${dist(v.dci)}</td>
+  L.map(v=>`<tr class="l" data-id="${v.id}"><td><span class="tg g-${v.g}">${GN[v.g]}</span></td><td>${dBR(v.d)} ${esc(v.ci||"")}–${esc(v.co||"aberta")}</td><td>${esc(nc(v.nome))}</td><td>${esc(lj(v.loja))}</td><td class="num f-${v.fx}">${dv(v)}</td>
   <td class="esc">${v.cia?`<span class="f-dentro">entrada ${esc(v.cia)}</span>`:'<span class="f-fora">sem entrada</span>'}${v.co?(v.coa?` · <span class="f-dentro">saída ${esc(v.coa)}</span>`:' · <span class="f-fora">sem saída</span>'):""}</td>
   <td class="esc"><span class="${fc(v.fotos.in&&v.fotos.in.st)}">IN</span>${v.fotos.out?` · <span class="${fc(v.fotos.out.st)}">OUT</span>`:""}</td><td class="esc" style="color:var(--mu)">${v.al[0]?esc(v.al[0].t):"–"}</td></tr>`).join("")+"</tbody>";
  document.querySelectorAll("#tb th[data-k]").forEach(t=>t.onclick=()=>{ord={k:t.dataset.k,d:ord.k===t.dataset.k?-ord.d:1};tabela()});
@@ -192,7 +193,7 @@ function abrir(id){limpa();tabela();const tr=document.querySelector(`#tb tr.l[da
 function abre(tr){const nx=tr.nextElementSibling;if(nx&&nx.classList.contains("det")){nx.remove();return}
  const v=V7.find(x=>String(x.id)===tr.dataset.id);
  tr.insertAdjacentHTML("afterend",`<tr class="det"><td colspan="8"><div class="dg"><div>${mapa(v)}<div class="kv">
-  <span>Check-in</span><b class="f-${v.fx}">${esc(v.ci||"–")} · ${dist(v.dci)} (${FN[v.fx]})</b><span>Check-out</span><b>${esc(v.co||"visita aberta")}</b>
+  <span>Check-in</span><b class="f-${v.fx}">${esc(v.ci||"–")} · ${dv(v)} (${FN[v.fx]||v.fx})</b><span>Check-out</span><b>${esc(v.co||"visita aberta")}</b>
   <span>GPS automático</span><b>${v.cia?"entrada "+esc(v.cia):"sem entrada"} · ${v.coa?"saída "+esc(v.coa):"sem saída"}</b>
   <span>Tempo em loja</span><b>${esc(v.tlm||"–")} marcado · ${esc(v.tla||"–")} pelo GPS</b><span>Visita</span><b>${v.ordem}ª do dia · ${esc(v.st||"")}${v.fora==="Sim"||v.fora===true?" · fora do roteiro":""}</b>
   <span>Endereço</span><b style="font-weight:500">${esc(v.ender||"–")}</b></div></div>
@@ -201,7 +202,7 @@ function abre(tr){const nx=tr.nextElementSibling;if(nx&&nx.classList.contains("d
 function foto(v,k){const f=v.fotos[k],nm=k==="in"?"Check-in":"Check-out";if(!f)return `<div class="ft"><div class="im">${k==="out"?"Visita aberta":"–"}</div><div class="cp">${nm}</div></div>`;
  const cor=f.st==="erro"||f.st==="ausente"?"f-fora":"";const u=f.url&&/^https:\/\//.test(f.url)?f.url:"";
  return `<div class="ft"><div class="im">${u?`<img src="${esc(u)}" loading="lazy" alt="Foto de ${nm.toLowerCase()}">`:"Sem foto"}</div><div class="cp"><b class="${cor}">${nm}: ${f.st==="erro"?"errada":f.st==="ausente"?"ausente":"a revisar"}</b><br>${esc(f.mot)}${u?`<br><a href="${esc(u)}" target="_blank" rel="noopener">abrir original</a>`:""}</div></div>`}
-function mapa(v){if(!v.gps||!v.pdv)return `<div class="im" style="aspect-ratio:1;display:flex;align-items:center;justify-content:center;background:var(--mapa);border-radius:10px;color:var(--mu);font-size:12px;text-align:center;padding:10px">${!v.gps?"Check-in sem coordenada de GPS":"Loja sem coordenada no cadastro"}</div>`;
+function mapa(v){if(!v.gps&&v.lat!=null&&v.pdv&&v.dmin!=null)return faixaNS(v);if(!v.gps||!v.pdv)return `<div class="im" style="aspect-ratio:1;display:flex;align-items:center;justify-content:center;background:var(--mapa);border-radius:10px;color:var(--mu);font-size:12px;text-align:center;padding:10px">${!v.gps?"Check-in sem coordenada de GPS":"Loja sem coordenada no cadastro"}</div>`;
  const k=111320,c=Math.cos(v.pdv[0]*Math.PI/180),x=Math.round((v.gps[1]-v.pdv[1])*k*c),y=-Math.round((v.gps[0]-v.pdv[0])*k);
  let M=Math.max(R.cinza*1.2,Math.abs(x)*1.2,Math.abs(y)*1.2);if(M>6000)M=6000;const cx=Math.max(-M*.95,Math.min(M*.95,x)),cy=Math.max(-M*.95,Math.min(M*.95,y)),s=M/150;
  const an=v.al.find(a=>a.c==="troca_loja");
@@ -211,10 +212,19 @@ function mapa(v){if(!v.gps||!v.pdv)return `<div class="im" style="aspect-ratio:1
  <circle r="${4*s}" fill="var(--gd)" stroke="var(--pn)" stroke-width="${1.5*s}"/><text x="${6*s}" y="${-5*s}" font-size="${9*s}" fill="var(--gd)" font-weight="700">loja</text>
  <circle cx="${cx}" cy="${cy}" r="${5*s}" fill="${v.fx==="dentro"?"var(--gn)":v.fx==="cinza"?"var(--am)":"var(--rd)"}" stroke="var(--pn)" stroke-width="${1.5*s}"/><text x="${cx+7*s}" y="${cy+3*s}" font-size="${9*s}" fill="var(--ink)" font-weight="700">check-in</text>
  <text x="${-M+4*s}" y="${M-5*s}" font-size="${8*s}" fill="var(--mu)">quadro de ${dist(Math.round(2*M))}${an?" · check-in perto da loja anterior":""}</text></svg>`}
+function faixaNS(v){const M=Math.max(R.cinza*1.3,v.dmin*1.15),W=300,sc=W/(2*M),y=(v.lat>v.pdv[0]?-1:1)*Math.min(v.dmin,M*.95);
+ const cor=v.fx==="fora"?"var(--rd)":v.fx==="cinza"?"var(--am)":"var(--gn)";
+ return `<svg class="raio" viewBox="0 0 300 300" role="img" aria-label="Distância mínima entre o check-in e a loja, no sentido norte-sul">
+ <rect x="0" y="${150-R.cinza*sc}" width="300" height="${2*R.cinza*sc}" fill="var(--rdb)"/><rect x="0" y="${150-R.dentro*sc}" width="300" height="${2*R.dentro*sc}" fill="var(--gnb)"/>
+ <line x1="0" x2="300" y1="${150+y*sc}" y2="${150+y*sc}" stroke="${cor}" stroke-width="3" stroke-dasharray="6 4"/>
+ <circle cx="150" cy="150" r="7" fill="var(--gd)" stroke="var(--pn)" stroke-width="2"/><text x="160" y="146" font-size="12" fill="var(--gd)" font-weight="700">loja</text>
+ <text x="8" y="${150+y*sc-6}" font-size="12" fill="${cor}" font-weight="700">linha do check-in · ≥ ${dist(v.dmin)} ${v.lat>v.pdv[0]?"ao norte":"ao sul"}</text>
+ <text x="8" y="292" font-size="10.5" fill="var(--mu)">só há latitude: o check-in está em algum ponto da linha</text></svg>`}
 function metodo(){return `<b>Fonte.</b> BI da Rock-at (somente leitura): visitas de SP com check-in, coordenada do check-in, entrada/saída automática (GPS) e fotos; coordenada da loja do cadastro de PDVs. Atualiza junto com a leitura do painel.<br>
+ <b>Distância.</b> A view da Rock-at traz só a latitude do check-in. A distância mostrada (≥) é a mínima possível, no sentido norte-sul: se ela já passa do raio, a pessoa com certeza estava fora; se fica dentro, não prova que estava na loja (a detecção automática e as fotos completam).<br>
  <b>Raio.</b> Dentro: até ${R.dentro} m da coordenada da loja · zona cinza: ${R.dentro}–${R.cinza} m · fora: acima de ${R.cinza} m (linha reta).<br>
  <b>Sem detecção automática.</b> A Rock-at registra a entrada/saída automática quando o celular entra/sai da loja. Só marcação manual = o GPS não viu a pessoa na loja.<br>
- <b>Pouco tempo pelo GPS.</b> Tempo em loja automático menor que metade do tempo marcado (visitas de 30 min ou mais).<br>
+ <b>Pouco tempo pelo GPS.</b> Tempo em loja automático abaixo de 50% do marcado: atenção; abaixo de 25%: crítico (visitas de 30 min ou mais, com entrada e saída automáticas).<br>
  <b>Check-in na loja anterior.</b> Check-in a até ${R.dentro} m da loja da visita anterior do dia e a mais de ${R.cinza} m da loja atual.<br>
  <b>GPS fixo.</b> A mesma coordenada (10+ casas decimais, idêntica) em 3+ check-ins do promotor no período.<br>
  <b>Check-in remoto recorrente.</b> A mais de 2 km da loja, a até 300 m de outro check-in remoto do mesmo promotor.<br>
