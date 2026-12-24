@@ -60,5 +60,133 @@
 ],
 "uf": "SP",
 "fonte": "Lei municipal 7.008/1967"
+},
+{
+"d": "2027-02-08",
+"tipo": "Ponto facultativo",
+"nome": "Carnaval (segunda)",
+"cid": null,
+"uf": null,
+"fonte": "Calendário nacional 2027"
+},
+{
+"d": "2027-02-09",
+"tipo": "Ponto facultativo",
+"nome": "Carnaval (terça)",
+"cid": null,
+"uf": null,
+"fonte": "Calendário nacional 2027"
+},
+{
+"d": "2027-02-10",
+"tipo": "Ponto facultativo",
+"nome": "Quarta-feira de Cinzas (até 14h)",
+"cid": null,
+"uf": null,
+"fonte": "Calendário nacional 2027"
+},
+{
+"d": "2027-03-26",
+"tipo": "Nacional",
+"nome": "Sexta-feira Santa",
+"cid": null,
+"uf": null,
+"fonte": "Calendário nacional 2027"
+},
+{
+"d": "2027-04-21",
+"tipo": "Nacional",
+"nome": "Tiradentes",
+"cid": null,
+"uf": null,
+"fonte": "Calendário nacional 2027"
+},
+{
+"d": "2027-05-01",
+"tipo": "Nacional",
+"nome": "Dia do Trabalho",
+"cid": null,
+"uf": null,
+"fonte": "Calendário nacional 2027"
+},
+{
+"d": "2027-05-27",
+"tipo": "Ponto facultativo",
+"nome": "Corpus Christi",
+"cid": null,
+"uf": null,
+"fonte": "Calendário nacional 2027"
+},
+{
+"d": "2027-07-09",
+"tipo": "Estadual",
+"nome": "Revolução Constitucionalista",
+"cid": null,
+"uf": "SP",
+"fonte": "Lei estadual SP"
+},
+{
+"d": "2027-09-07",
+"tipo": "Nacional",
+"nome": "Independência do Brasil",
+"cid": null,
+"uf": null,
+"fonte": "Calendário nacional 2027"
+},
+{
+"d": "2027-10-12",
+"tipo": "Nacional",
+"nome": "Nossa Senhora Aparecida",
+"cid": null,
+"uf": null,
+"fonte": "Calendário nacional 2027"
+},
+{
+"d": "2027-11-02",
+"tipo": "Nacional",
+"nome": "Finados",
+"cid": null,
+"uf": null,
+"fonte": "Calendário nacional 2027"
+},
+{
+"d": "2027-11-15",
+"tipo": "Nacional",
+"nome": "Proclamação da República",
+"cid": null,
+"uf": null,
+"fonte": "Calendário nacional 2027"
+},
+{
+"d": "2027-11-20",
+"tipo": "Nacional",
+"nome": "Dia Nacional de Zumbi e da Consciência Negra",
+"cid": null,
+"uf": null,
+"fonte": "Calendário nacional 2027"
+},
+{
+"d": "2027-12-24",
+"tipo": "Ponto facultativo",
+"nome": "Véspera de Natal",
+"cid": null,
+"uf": null,
+"fonte": "Calendário nacional 2027"
+},
+{
+"d": "2027-12-25",
+"tipo": "Nacional",
+"nome": "Natal",
+"cid": null,
+"uf": null,
+"fonte": "Calendário nacional 2027"
+},
+{
+"d": "2027-12-31",
+"tipo": "Ponto facultativo",
+"nome": "Véspera de Ano-Novo",
+"cid": null,
+"uf": null,
+"fonte": "Calendário nacional 2027"
 }
 ]
