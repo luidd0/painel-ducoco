@@ -2947,6 +2947,7 @@ addEventListener("hashchange",()=>setTimeout(roda,0));setTimeout(roda,0);
 .co-chip{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border-radius:99px;border:1px solid var(--ln);background:var(--pn);color:var(--ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .co-chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .co-chip i{font-style:normal;font-weight:700;opacity:.8}
+.co-dias{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
 /* promotores */
 .co-pl{display:flex;flex-direction:column;gap:10px}
 .co-p{background:var(--pn);border:1px solid var(--ln);border-radius:14px;overflow:hidden}
@@ -3021,13 +3022,17 @@ const hm=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(Math.round(m%60)
 const TOL=7*60+40,pl=(n,a,b)=>n===1?a:b,pct=(a,b)=>b?Math.round(100*a/b):0;
 // grupos de alerta (resumo)
 const CAT=[["foto","Fotos",c=>/^cc_foto_(in|out)_(erro|ausente)$/.test(c)],["atraso","Atraso",c=>c==="cc_atraso"],["horario","Horário",c=>c==="cc_saida_cedo"||c==="cc_horario"],["seq","Sequência",c=>/^cc_(sobreposta|mesmo_minuto|deslocamento)$/.test(c)],["visita","Visita",c=>c==="cc_curta"||c==="cc_sem_checkout"],["pesq","Pesquisas",c=>c==="cc_pesquisa"]];
-let A=null,V=[],V7=[],V0=[],D7=[],D0=[],REV={},revLido=false,UI={q:"",dia:"",so:true,ord:"crit",ab:"",sd:"",sv:"",ff:"erro",fp:"",fl:60,ap:""};
+let A=null,V=[],V7=[],V0=[],V7A=[],V0A=[],D7=[],D0=[],DD=[],DP=[],CL="7 dias antes",REV={},revLido=false,UI={q:"",dia:"",so:true,ord:"crit",ab:"",sd:"",sv:"",ff:"erro",fp:"",fl:60,ap:""};
 try{Object.assign(UI,JSON.parse(sessionStorage.coUI||"{}"))}catch(e){}
-const salva=()=>{try{sessionStorage.coUI=JSON.stringify({q:UI.q,so:UI.so,ord:UI.ord,ff:UI.ff})}catch(e){}};
+const salva=()=>{try{sessionStorage.coUI=JSON.stringify({q:UI.q,so:UI.so,ord:UI.ord,ff:UI.ff,dd:UI.dd})}catch(e){}};
 
 function prep(){const d=window.__AUD0;if(!d||!d.V)return false;if(A===d)return true;A=d;
  V=d.V.map(v=>({...v,al:(v.al||[]).filter(a=>(a.a||(String(a.c).startsWith("cc_")?"cc":"gps"))==="cc")}));
- const dias=[...new Set(V.map(v=>v.d))].sort();D7=dias.slice(-7);D0=dias.slice(-14,-7);V7=V.filter(v=>D7.includes(v.d));V0=V.filter(v=>D0.includes(v.d));return true}
+ const dias=[...new Set(V.map(v=>v.d))].sort();D7=dias.slice(-7);D0=dias.slice(-14,-7);V7A=V.filter(v=>D7.includes(v.d));V0A=V.filter(v=>D0.includes(v.d));return true}
+// seleção de dia: o dia escolhido contra o mesmo dia da semana anterior (seg x seg)
+const menos7=d=>new Date(Date.parse(d+"T12:00:00Z")-7*864e5).toISOString().slice(0,10);
+function apl(){if(UI.dd&&!D7.includes(UI.dd))UI.dd="";if(UI.dd){const p=menos7(UI.dd);DD=[UI.dd];DP=[p];V7=V7A.filter(v=>v.d===UI.dd);V0=V.filter(v=>v.d===p);CL=`${DS(p)} anterior (${dBR(p)})`}
+ else{DD=D7;DP=D0;V7=V7A;V0=V0A;CL="7 dias antes"}}
 function lerRev(){if(revLido)return;revLido=true;try{const p=window.__doc&&window.__doc("config/revisao_fotos");if(p&&p.then)p.then(x=>{if(x&&typeof x==="object"){REV=x;rerender()}}).catch(()=>{})}catch(e){}}
 // status final da foto (revisão manual local vale na hora)
 function fs(v,k){const f=v.fotos&&v.fotos[k];if(!f)return null;const r=REV[v.id+"_"+k];
@@ -3051,16 +3056,17 @@ function resumo(L){const fotos=L.flatMap(v=>["in","out"].map(k=>fs(v,k)).filter(
   ferr:fotos.filter(f=>f.st==="erro").length,faus:fotos.filter(f=>f.st==="ausente").length,frev:fotos.filter(f=>f.st==="revisar").length,fok:fotos.filter(f=>f.st==="ok").length,ft:fotos.length,
   seq:cnt(CAT[3][2]),vis:cnt(CAT[4][2]),hor:cnt(CAT[2][2]),pq,crit:L.filter(v=>gv(v)==="critico").length}}
 
-function cab(view){const m=A.meta,per=`${dBR(D7[0])} a ${dBR(D7.at(-1))}/${D7.at(-1).slice(0,4)}`,lida=new Date(m.lida_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+function cab(view){const m=A.meta,per=UI.dd?`${DS(UI.dd)} ${dBR(UI.dd)}/${UI.dd.slice(0,4)}`:`${dBR(D7[0])} a ${dBR(D7.at(-1))}/${D7.at(-1).slice(0,4)}`,lida=new Date(m.lida_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
  const a=resumo(V7),b=resumo(V0),np=new Set(V7.map(v=>v.nome)).size,tem0=V0.length>0;
- const cmp=(x,y,txt,menor=true)=>{if(!tem0)return `<div class="cmp">sem semana anterior no período</div>`;const pior=menor?x>y:x<y,melhor=menor?x<y:x>y,ar=x>y?"▲":"▼";return `<div class="cmp">7 dias antes: ${txt} ${pior?`<span class="p">${ar} piorou</span>`:melhor?`<span class="m">${ar} melhorou</span>`:"= igual"}</div>`};
+ const cmp=(x,y,txt,menor=true)=>{if(!tem0)return `<div class="cmp">sem ${UI.dd?"o mesmo dia da semana anterior":"semana anterior"} no período</div>`;const pior=menor?x>y:x<y,melhor=menor?x<y:x>y,ar=x>y?"▲":"▼";return `<div class="cmp">${CL}: ${txt} ${pior?`<span class="p">${ar} piorou</span>`:melhor?`<span class="m">${ar} melhorou</span>`:"= igual"}</div>`};
  const pa=pct(a.ferr,a.ft-a.faus),pb=pct(b.ferr,b.ft-b.faus),la=pct(a.lat,a.dias),lb=pct(b.lat,b.dias),qa=pct(a.pq[0],a.pq[1]),qb=pct(b.pq[0],b.pq[1]);
  const ia=m.ia||{};
  const seg=[["acc","#auditoria-checkin","Por promotor"],["aat","#checkin-atrasos","Atrasos"],["afo","#checkin-fotos","Fotos"]];
  const txtPer=`Período <b>${per}</b> · ${V7.length} visitas com check-in · ${np} promotores · Rock-at lida em <b>${lida}</b>`;window.__audPer=txtPer;
  setTimeout(()=>{const pp=document.querySelector(".ttl .per");if(pp)pp.innerHTML=txtPer},0);
- return `<div class="co-hd"><div class="per">Últimos 7 dias contra os 7 anteriores · jornada 07h, tolerância 07:40</div>
+ return `<div class="co-hd"><div class="per">${UI.dd?`${DS(UI.dd)} ${dBR(UI.dd)} contra ${CL}`:"Últimos 7 dias contra os 7 anteriores"} · jornada 07h, tolerância 07:40</div>
  <nav class="co-seg" aria-label="Telas de check-in e check-out">${seg.map(([k,h,t])=>`<a href="${h}" class="${k===view?"co-on":""}" ${k===view?'aria-current="page"':""}>${t}</a>`).join("")}</nav></div>
+ <div class="co-dias" role="group" aria-label="Escolher o dia"><button class="co-chip" data-dd="" aria-pressed="${!UI.dd}">7 dias</button>${D7.map(d=>`<button class="co-chip" data-dd="${d}" aria-pressed="${UI.dd===d}">${DS(d)} <i>${dBR(d)}</i></button>`).join("")}</div>
  ${ia.ativa?`<div class="co-note"><b>IA gratuita ligada</b> (código aberto, roda no próprio GitHub, sem custo): cada foto é comparada com o book de fotos boas — fachada da loja vista de fora, com o letreiro.${ia.erro?` Último aviso: ${esc(ia.erro)}.`:""} A sua marcação Correta/Incorreta vale sobre a da IA.</div>`
   :`<div class="co-note"><b>IA das fotos aguardando o padrão.</b> Enquanto isso, só foto escura, tapada ou tremida é pega sozinha; as demais ficam "a revisar". Marque Correta/Incorreta direto nas fotos: vale na hora para todos.</div>`}
  <div class="co-kp">
@@ -3095,9 +3101,9 @@ function cartao(p){const r=p.r,T=[];
  if(r.hor)T.push(`<span class="co-t">🕓 ${r.hor} horário</span>`);
  if(r.pq[1])T.push(`<span class="co-t ${r.pq[0]<r.pq[1]?"a":"g"}">📋 pesquisas ${r.pq[0]}/${r.pq[1]}</span>`);
  if(r.frev)T.push(`<span class="co-t">${r.frev} ${pl(r.frev,"foto","fotos")} a revisar</span>`);
- const strip=D7.map(d=>{const L=p.vs.filter(v=>v.d===d);if(!L.length)return `<span title="${DS(d)} ${dBR(d)}: sem visita">${DS(d)}<b>–</b></span>`;
+ const strip=D7.map(d=>{const L=V7A.filter(v=>v.nome===p.n&&v.d===d),fo=UI.dd&&d!==UI.dd?' style="opacity:.45"':"";if(!L.length)return `<span${fo} title="${DS(d)} ${dBR(d)}: sem visita">${DS(d)}<b>–</b></span>`;
   const g=L.map(gv).reduce((m,x)=>GO.indexOf(x)>GO.indexOf(m)?x:m,"ok"),t=L.reduce((m,v)=>{const x=toM(v.ci);return x!=null&&(m==null||x<m)?x:m},null);
-  return `<span class="${GL[g]}${t!=null&&t>TOL?" late":""}" title="${DS(d)} ${dBR(d)}: ${L.length} ${pl(L.length,"loja","lojas")}, 1º check-in ${t!=null?hm(t):"–"}, ${GN[g]}">${DS(d)}<b>${t!=null?hm(t):"–"}</b></span>`}).join("");
+  return `<span${fo} class="${GL[g]}${t!=null&&t>TOL?" late":""}" title="${DS(d)} ${dBR(d)}: ${L.length} ${pl(L.length,"loja","lojas")}, 1º check-in ${t!=null?hm(t):"–"}, ${GN[g]}">${DS(d)}<b>${t!=null?hm(t):"–"}</b></span>`}).join("");
  const ab=UI.ab===p.n;
  return `<div class="co-p" data-p="${esc(p.n)}"><button data-p="${esc(p.n)}" aria-expanded="${ab}"><div class="nm"><b>${esc(nc(p.n))}</b><small>${esc(p.s.replace(/^DUCOCO\s+/i,""))} · ${r.n} ${pl(r.n,"visita","visitas")} em ${r.dias} ${pl(r.dias,"dia","dias")}</small></div><div class="co-tags">${T.join("")||'<span class="co-t g">sem alerta</span>'}</div><div class="co-strip" aria-label="1º check-in de cada dia">${strip}</div></button>${ab?detalhe(p):""}</div>`}
 function detalhe(p){const dias=D7.filter(d=>p.vs.some(v=>v.d===d));
@@ -3139,7 +3145,7 @@ function revisar(key,s,redesenha){const atual=REV[key]&&REV[key].s,novo=atual===
 /* ---------- tela: atrasos ---------- */
 function telaAtr(el){const P={};V.forEach(v=>(P[v.nome]??=[]).push(v));
  const pri=(vs,d)=>vs.filter(v=>v.d===d).reduce((m,v)=>{const t=toM(v.ci);return t!=null&&(m==null||t<m)?t:m},null);
- let L=Object.entries(P).filter(([,vs])=>vs.some(v=>D7.includes(v.d))).map(([n,vs])=>{const a=D7.map(d=>pri(vs,d)),b=D0.map(d=>pri(vs,d));const la=a.filter(t=>t!=null&&t>TOL),lb=b.filter(t=>t!=null&&t>TOL);
+ let L=Object.entries(P).filter(([,vs])=>vs.some(v=>DD.includes(v.d))).map(([n,vs])=>{const a=DD.map(d=>pri(vs,d)),b=DP.map(d=>pri(vs,d));const la=a.filter(t=>t!=null&&t>TOL),lb=b.filter(t=>t!=null&&t>TOL);
   return {n,s:vs[0].setor||"",a,da:a.filter(t=>t!=null).length,la:la.length,m:la.length?Math.round(la.reduce((x,t)=>x+t-TOL,0)/la.length):0,pior:la.length?Math.max(...la):null,db:b.filter(t=>t!=null).length,lb:lb.length}});
  if(UI.ap)L=L.filter(p=>p.n.toLowerCase().includes(UI.ap.toLowerCase()));
  L.sort((x,y)=>y.la-x.la||y.m-x.m||x.n.localeCompare(y.n));
@@ -3150,10 +3156,10 @@ function telaAtr(el){const P={};V.forEach(v=>(P[v.nome]??=[]).push(v));
  <div class="co-k a"><small>Atraso médio</small><b>${late.length?Math.round(late.reduce((x,t)=>x+t-TOL,0)/late.length):0} <em>min</em></b><div class="cmp">contando a partir das 07:40</div></div>
  <div class="co-k r"><small>Reincidentes</small><b>${reinc} <em>${pl(reinc,"promotor","promotores")}</em></b><div class="cmp">3 ou mais atrasos na semana</div></div>
  <div class="co-k r"><small>Maior atraso</small><b>${late.length?hm(Math.max(...late)):"–"}</b><div class="cmp">${late.length?esc(nc((L.find(p=>p.pior===Math.max(...late))||{}).n||"")):"ninguém atrasou"}</div></div></div>
- <div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Quanto atrasaram</h2><span>${late.length} atrasos em ${D7.length} dias · ${dBR(D7[0])} a ${dBR(D7.at(-1))}</span></div><div class="co-bars">${FX.map(([t,n,c])=>`<div class="co-bar"><span>${t}</span><div><i style="width:${100*n/mx}%;background:${c}"></i></div><b>${n} ${pl(n,"dia","dias")}</b></div>`).join("")}</div></div>
+ <div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Quanto atrasaram</h2><span>${late.length} atrasos em ${DD.length} dias · ${dBR(DD[0])} a ${dBR(DD.at(-1))}</span></div><div class="co-bars">${FX.map(([t,n,c])=>`<div class="co-bar"><span>${t}</span><div><i style="width:${100*n/mx}%;background:${c}"></i></div><b>${n} ${pl(n,"dia","dias")}</b></div>`).join("")}</div></div>
  <div class="panel"><div class="ph"><h2>1º check-in de cada dia</h2><span>verde até 07:40 · âmbar até 08:00 · vermelho depois · clique no nome para ver as fotos</span></div>
  <div class="co-flt"><input data-c="ap" placeholder="Buscar promotor" value="${esc(UI.ap)}" aria-label="Buscar promotor"></div>
- <div style="overflow-x:auto"><table class="co-tb"><thead><tr><th>Promotor</th>${D7.map(d=>`<th>${DS(d)} ${dBR(d)}</th>`).join("")}<th class="n">Atrasos</th><th class="n">Média</th><th class="n">7 dias antes</th></tr></thead><tbody>
+ <div style="overflow-x:auto"><table class="co-tb"><thead><tr><th>Promotor</th>${DD.map(d=>`<th>${DS(d)} ${dBR(d)}</th>`).join("")}<th class="n">Atrasos</th><th class="n">Média</th><th class="n">${CL}</th></tr></thead><tbody>
  ${L.map(p=>`<tr><td><a href="#auditoria-checkin" data-pp="${esc(p.n)}" style="color:var(--ink);font-weight:700;text-decoration:none">${esc(nc(p.n))}</a><br><small style="color:var(--mu)">${esc(p.s.replace(/^DUCOCO\s+/i,""))}</small></td>${p.a.map(t=>`<td><span class="co-hr ${tc(t)}">${t==null?"–":hm(t)}</span></td>`).join("")}
  <td class="n"><b style="color:${p.la?"var(--rd)":"var(--gn)"}">${p.la} de ${p.da}</b></td><td class="n">${p.la?p.m+" min":"–"}</td><td class="n">${p.db?`${p.lb} de ${p.db} ${p.la>p.lb?'<span style="color:var(--rd)">▲</span>':p.la<p.lb?'<span style="color:var(--gn)">▼</span>':"="}`:"–"}</td></tr>`).join("")}</tbody></table></div></div>`;
  const i=el.querySelector('[data-c="ap"]');i.oninput=e=>{UI.ap=e.target.value;clearTimeout(el._t);el._t=setTimeout(()=>{telaAtr(el);const j=el.querySelector('[data-c="ap"]');j.focus();j.setSelectionRange(j.value.length,j.value.length)},250)};
@@ -3178,7 +3184,9 @@ let cur=null;
 function rerender(){if(cur)coRender(cur)}
 window.coRender=function(view){const el=document.getElementById(view);if(!el)return;cur=view;
  if(!prep()){el.innerHTML=`<div class="panel co-vz">A auditoria de check-in e check-out ainda não foi gerada. Ela é atualizada junto com a leitura da Rock-at (a cada 15 min, 07h–16h).</div>`;return}
- lerRev();if(view==="acc")telaProm(el);else if(view==="aat")telaAtr(el);else telaFot(el)};
+ lerRev();apl();
+ el.onclick=e=>{const b=e.target.closest("[data-dd]");if(!b)return;UI.dd=b.dataset.dd;salva();coRender(view)};
+ if(view==="acc")telaProm(el);else if(view==="aat")telaAtr(el);else telaFot(el)};
 const roda=()=>{const h=location.hash.slice(1),m={"auditoria-checkin":"acc","checkin-atrasos":"aat","checkin-fotos":"afo"}[h];if(m)coRender(m);else cur=null};
 addEventListener("hashchange",()=>setTimeout(roda,0));setTimeout(roda,0);
 }
