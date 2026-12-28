@@ -2779,7 +2779,8 @@ body:has(#vigia) #cortew{bottom:86px}
 </script>
 <style>
 /* Ambiente Auditoria (GPS · Check-in e check-out). Usa .k, .panel e .ph do painel; o resto tem prefixo au- */
-.au-kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:22px}
+.au-kp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:22px}
+@media (max-width:700px){.au-kp{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .au-kp .k b{display:block;margin:2px 0}.au-kp .k small{display:block}
 .au-per{color:var(--mu);font-size:13.5px;margin:0 0 14px}.au-per b{color:var(--ink)}
 .au-sec{margin-bottom:22px}
@@ -2799,6 +2800,7 @@ body:has(#vigia) #cortew{bottom:86px}
 @media (min-width:700px){.au-flt select,.au-flt input{font-size:13.5px}}
 .au-flt .n{margin-left:auto;align-self:center;font-size:12.5px;color:var(--mu)}
 .au-scr{overflow-x:auto}
+.au-de{color:var(--mu);font-size:12px;font-weight:500}.au-kp .k b .au-de{font-size:13px}
 .au-tb{width:100%;border-collapse:collapse;font-size:13px}
 .au-tb th{text-align:left;font-size:11.5px;color:var(--mu);font-weight:600;padding:8px;border-bottom:1px solid var(--ln);white-space:nowrap;cursor:pointer}
 .au-tb td{padding:8px;border-bottom:1px solid var(--ln);vertical-align:middle}
@@ -2825,29 +2827,34 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const G=["critico","atencao","observacao","ok"],GN={critico:"Crítico",atencao:"Atenção",observacao:"Observação",ok:"OK"},GC={critico:"var(--rd)",atencao:"var(--am)",observacao:"var(--bl)",ok:"var(--gn)"};
 const FN={dentro:"dentro",cinza:"zona cinza",fora:"fora",sem_gps:"sem GPS",lat_ok:"perto, pela latitude"};
-const AL={ci_fora:"Check-in fora da loja",ci_cinza:"Check-in na zona cinza",ci_sem_gps:"Check-in sem GPS",sem_auto_in:"Sem entrada automática (GPS)",sem_auto_out:"Sem saída automática (GPS)",tempo_gps_baixo:"Pouco tempo na loja pelo GPS",troca_loja:"Check-in ainda na loja anterior",coord_identica:"GPS fixo",remoto_recorrente:"Check-in remoto recorrente",cadastro:"Cadastro da loja",
+const AL={ci_fora:"Check-in fora da loja",ci_cinza:"Check-in na zona cinza",ci_sem_gps:"Check-in sem GPS",sem_auto_in:"Entrada fora do raio da loja",sem_auto_out:"Saída fora do raio da loja",tempo_gps_baixo:"Pouco tempo na loja pelo GPS",troca_loja:"Check-in ainda na loja anterior",coord_identica:"GPS fixo",remoto_recorrente:"Check-in remoto recorrente",cadastro:"Cadastro da loja",
  cc_atraso:"Atraso no 1º check-in",cc_saida_cedo:"Saída cedo",cc_horario:"Marcação fora do horário",cc_curta:"Visita curta",cc_sem_checkout:"Sem check-out",cc_sobreposta:"Check-in com a anterior aberta",cc_mesmo_minuto:"Check-out e check-in juntos em lojas distantes",cc_deslocamento:"Deslocamento impossível",cc_foto_in_ausente:"Sem foto de check-in",cc_foto_out_ausente:"Sem foto de check-out",cc_foto_in_erro:"Foto de check-in errada",cc_foto_out_erro:"Foto de check-out errada"};
 const dBR=d=>d.slice(8,10)+"/"+d.slice(5,7),DS=d=>["dom","seg","ter","qua","qui","sex","sáb"][new Date(d+"T12:00").getDay()];
 const nc=n=>String(n||"").split(" ").slice(0,2).map(w=>w[0]+w.slice(1).toLowerCase()).join(" ");
 const dist=m=>m==null?"sem GPS":m>=1000?(m/1000).toFixed(1).replace(".",",")+" km":m+" m";
 const dv=v=>v.dci!=null?dist(v.dci):v.dmin!=null?"≥ "+dist(v.dmin):"sem GPS",dd=v=>v.dci??v.dmin;
 const lj=s=>String(s||"").replace(/ - SP$/,"");
-let D=null,V=[],V7=[],R={dentro:200,cinza:500},dias7=[],ord={k:"g",d:1},M="gps";
+let D=null,V=[],V7=[],V0=[],dias0=[],R={dentro:200,cinza:500},dias7=[],ord={k:"g",d:1},M="gps";
 const gv=v=>M==="gps"?v.gg:v.gc, alM=v=>v.al.filter(a=>a.a===M);
 
 function prep(){const d=window.__AUD0;if(!d||!d.V)return false;if(D===d)return true;D=d;R=d.meta.raio||R;V=d.V.map(v=>({...v,gg:v.gg||v.g,gc:v.gc||"ok",al:v.al.map(a=>({...a,a:a.a||(String(a.c).startsWith("cc_")?"cc":"gps")}))}));
- const todos=[...new Set(V.map(v=>v.d))].sort();dias7=todos.slice(-7);V7=V.filter(v=>dias7.includes(v.d));return true}
+ const todos=[...new Set(V.map(v=>v.d))].sort();dias7=todos.slice(-7);dias0=todos.slice(-14,-7);V7=V.filter(v=>dias7.includes(v.d));V0=V.filter(v=>dias0.includes(v.d));return true}
+/* fora do raio (28/12/2026): Tipo de check-in/out "Manual" na Rock-at = o GPS não confirmou a presença = fora do raio da loja */
+const comp=v=>/complet/i.test(v.st||"")&&!!v.co,eF=v=>!v.cia,sF=v=>comp(v)&&!v.coa;
+function raioRes(L){const e=L.filter(eF).length,sb=L.filter(comp),s=sb.filter(sF).length,a=L.filter(v=>eF(v)&&sF(v)).length;return {n:L.length,e,sb:sb.length,s,a}}
+const pct=(a,b)=>b?Math.round(100*a/b):0,cmpTxt=(a,b,a0,b0)=>{if(!b0)return "sem semana anterior";const p=pct(a,b),q=pct(a0,b0),d=p-q;return `7 dias antes: ${a0} de ${b0} (${q}%) ${d===0?"igual":d<0?'<em class="au-ok-t">▼ melhorou</em>':'<em class="au-ruim">▲ piorou</em>'}`};
 
 window.audRender=function(view){const el=document.getElementById(view);if(!el)return;M=view==="acc"?"cc":"gps";
  if(!prep()){el.innerHTML=`<div class="panel au-vz">A auditoria ainda não foi gerada. Ela é atualizada junto com a leitura da Rock-at (a cada 15 min, 07h–16h).</div>`;return}
  const m=D.meta,per=`${dBR(dias7[0])} a ${dBR(dias7.at(-1))}/${dias7.at(-1).slice(0,4)}`,lida=new Date(m.lida_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
  const c=g=>V7.filter(v=>gv(v)===g).length,pc=n=>V7.length?Math.round(100*n/V7.length)+"%":"–",pr=new Set(V7.map(v=>v.nome)).size;
- const tem=f=>V7.filter(v=>v.al.some(f)).length;
- const K=M==="gps"?[["r","Críticas",c("critico"),pc(c("critico"))+" · indício forte de estar fora da loja"],["a","Atenção",c("atencao"),pc(c("atencao"))+" · sem prova de presença pelo GPS"],["o","Observação",c("observacao"),pc(c("observacao"))+" · zona cinza ou cadastro da loja"],["g","OK",c("ok"),pc(c("ok"))+" · GPS bate com a loja"],["","Só marcação manual",tem(a=>a.c==="sem_auto_in"),"a Rock-at não detectou o celular na loja"],["","Com certeza fora do raio",tem(a=>a.c==="ci_fora"),`check-in a mais de ${R.cinza} m`]]
+ const tem=f=>V7.filter(v=>v.al.some(f)).length,RR=raioRes(V7),R0=raioRes(V0);
+ const K=M==="gps"?[["r","Críticas",c("critico"),pc(c("critico"))+" · indício forte de estar fora da loja"],["a","Atenção",c("atencao"),pc(c("atencao"))+" · sem prova de presença pelo GPS"],["o","Observação",c("observacao"),pc(c("observacao"))+" · zona cinza ou cadastro da loja"],["g","OK",c("ok"),pc(c("ok"))+" · GPS bate com a loja"],["","Entrada fora do raio",`${RR.e} <small class="au-de">de ${RR.n} (${pct(RR.e,RR.n)}%)</small>`,`check-in "Manual" na Rock-at · ${cmpTxt(RR.e,RR.n,R0.e,R0.n)}`],["","Saída fora do raio",`${RR.s} <small class="au-de">de ${RR.sb} (${pct(RR.s,RR.sb)}%)</small>`,`check-out "Manual" na Rock-at · ${cmpTxt(RR.s,RR.sb,R0.s,R0.sb)}`]]
   :[["r","Críticas",c("critico"),pc(c("critico"))+" · marcação impossível ou sobreposta"],["a","Atenção",c("atencao"),pc(c("atencao"))+" · sem check-out, visita curta ou foto"],["o","Observação",c("observacao"),pc(c("observacao"))+" · atraso, saída cedo ou horário"],["g","OK",c("ok"),pc(c("ok"))+" · marcações coerentes"],["","Atraso no 1º check-in",tem(a=>a.c==="cc_atraso"),"depois das 07:40"],["","Foto errada ou ausente",tem(a=>/cc_foto_/.test(a.c)),"check-in ou check-out"]];
  el.innerHTML=`${window.audUFbar?audUFbar():""}<p class="au-per">Período <b>${per}</b> · ${V7.length} visitas com check-in · ${pr} promotores · leitura da Rock-at às <b>${lida}</b>${m.fotos_pendentes&&M==="cc"?` · ${m.fotos_pendentes} fotos ainda em análise`:""}</p>
- <div class="au-kp">${K.map(([k,t,v,s])=>`<div class="k ${k}"><span>${t}</span><b>${v}</b><small>${s}</small></div>`).join("")}</div>
+ <div class="au-kp">${(M==="gps"?[...K.slice(4),...K.slice(0,4)]:K).map(([k,t,v,s])=>`<div class="k ${k}"><span>${t}</span><b>${v}</b><small>${s}</small></div>`).join("")}</div>
  <div class="panel au-sec"><div class="ph"><h2>Dia a dia</h2><span>críticas do dia × mesmo dia da semana anterior</span></div><div class="au-dias">${dias7.map(diaCard).join("")}</div></div>
+ ${M==="gps"?raioSec():""}
  ${M==="gps"?`<div class="panel au-sec"><div class="ph"><h2>O que é "estar na loja"</h2><span>atacarejo típico em escala · a Rock-at entrega só a latitude do check-in</span></div><div class="au-g2"><div>${raioSVG()}</div><div>${faixas()}</div></div></div>`:""}
  <div class="au-sec"><div class="ph"><h2>${M==="gps"?"Padrões de burla do GPS":"Padrões nas marcações"}</h2><span>clique num caso para abrir a visita</span></div><div class="au-pads">${padroes()}</div></div>
  <div class="panel au-sec"><div class="ph"><h2>Por promotor</h2><span>ordenado pela proporção de críticas · cada quadradinho é uma visita</span></div><div class="au-scr"><table class="au-tb" data-rk>${ranking()}</table></div></div>
@@ -2863,6 +2870,7 @@ window.audRender=function(view){const el=document.getElementById(view);if(!el)re
  el.querySelectorAll(".au-pd li[data-id]").forEach(li=>li.onclick=()=>abrir(el,li.dataset.id));
  el.querySelectorAll(".au-pd li[data-a]").forEach(li=>li.onclick=()=>{limpa(el);el.querySelector('[data-f="a"]').value=li.dataset.a;tabela(el);el.querySelector("[data-vis]").scrollIntoView({behavior:"smooth"})});
  el.querySelectorAll("[data-rk] tr.l").forEach(tr=>tr.onclick=()=>{limpa(el);el.querySelector('[data-f="p"]').value=tr.dataset.p;tabela(el);el.querySelector("[data-vis]").scrollIntoView({behavior:"smooth"})});
+ el.querySelectorAll("tr[data-pr]").forEach(tr=>tr.onclick=()=>{limpa(el);el.querySelector('[data-f="p"]').value=tr.dataset.pr;tabela(el);el.querySelector("[data-vis]").scrollIntoView({behavior:"smooth",block:"start"})});
  tabela(el)};
 
 function diaCard(d){const L=V7.filter(v=>v.d===d),n=L.length,cr=L.filter(v=>gv(v)==="critico").length,p=n?Math.round(100*cr/n):0;
@@ -2887,6 +2895,15 @@ function padroes(){const P=M==="gps"?[["troca_loja","Check-in ainda na loja ante
  return P.map(([c,t,x])=>{const f=a=>c==="foto"?/cc_foto_/.test(a.c):a.c===c;const L=V7.filter(v=>v.al.some(f));
   return `<div class="panel au-pd"><h3>${t}<em>${L.length} visitas · ${new Set(L.map(v=>v.nome)).size} prom.</em></h3><p>${x}</p><ul>${L.slice(0,5).map(v=>`<li data-id="${v.id}"><b>${esc(nc(v.nome))}</b> · ${DS(v.d)} ${dBR(v.d)} · ${esc(lj(v.loja))}<br>${esc(v.al.find(f).t)}</li>`).join("")}${L.length>5?`<li data-a="${c==="foto"?"cc_foto_out_erro":c}">ver todas as ${L.length} →</li>`:""}${L.length?"":"<li>Nenhum caso no período.</li>"}</ul></div>`}).join("")}
 
+function raioSec(){const Q={};V7.forEach(v=>{(Q[v.nome]??={n:v.nome,L:[],L0:[]}).L.push(v)});V0.forEach(v=>{if(Q[v.nome])Q[v.nome].L0.push(v)});
+ const L=Object.values(Q).map(p=>({...p,r:raioRes(p.L),r0:raioRes(p.L0)})).map(p=>({...p,f:p.r.e+p.r.s,b:p.r.n+p.r.sb})).filter(p=>p.f).sort((a,b)=>b.f/b.b-a.f/a.b||b.f-a.f);
+ const ev=(a,b,a0,b0)=>{if(!b0)return '<span class="au-de">–</span>';const d=pct(a,b)-pct(a0,b0);return d===0?'<span class="au-de">=</span>':d<0?`<span class="au-ok-t">▼ ${-d} p.p.</span>`:`<span class="au-ruim">▲ ${d} p.p.</span>`};
+ const cel=(a,b)=>`<td class="au-n">${a} de ${b} <span class="au-de">(${pct(a,b)}%)</span></td>`;
+ const fd=v=>(eF(v)?"e":"")+(sF(v)?"s":"");
+ return `<div class="panel au-sec"><div class="ph"><h2>Fora do raio da loja · por promotor</h2><span>${dBR(dias7[0])} a ${dBR(dias7.at(-1))} × ${dias0.length?dBR(dias0[0])+" a "+dBR(dias0.at(-1)):"–"} · Tipo de check-in/out "Manual" na Rock-at = o GPS não confirmou a presença</span></div>
+ ${L.length?`<div class="au-scr"><table class="au-tb"><thead><tr><th>Promotor</th><th class="au-n">Entrada fora</th><th class="au-n">Saída fora</th><th class="au-n">As duas</th><th class="au-n">× 7 dias antes</th>${dias7.map(d=>`<th class="au-esc">${DS(d)} ${dBR(d)}</th>`).join("")}</tr></thead><tbody>`+
+ L.map(p=>`<tr class="l" data-pr="${esc(p.n)}"><td><b>${esc(nc(p.n))}</b></td>${cel(p.r.e,p.r.n)}${cel(p.r.s,p.r.sb)}<td class="au-n">${p.r.a}</td><td class="au-n">${ev(p.f,p.b,p.r0.e+p.r0.s,p.r0.n+p.r0.sb)}</td>${dias7.map(d=>`<td class="au-esc"><div class="au-q">${p.L.filter(v=>v.d===d).map(v=>{const x=fd(v);return `<i style="background:${x==="es"?"var(--rd)":x?"var(--am)":"var(--gn)"}" title="${esc(lj(v.loja))}: ${x==="es"?"entrada e saída fora do raio":x==="e"?"entrada fora do raio":x==="s"?"saída fora do raio":"no raio"}"></i>`}).join("")||"–"}</div></td>`).join("")}</tr>`).join("")+`</tbody></table></div>
+ <p class="au-de" style="margin:10px 2px 0">Quadradinhos: <b style="color:var(--rd)">■</b> entrada e saída fora · <b style="color:var(--am)">■</b> só uma das duas · <b style="color:var(--gn)">■</b> no raio. Clique no promotor para filtrar as visitas.</p>`:'<p class="au-de">Nenhum check-in fora do raio no período.</p>'}</div>`}
 function ranking(){const Q={};V7.forEach(v=>{const p=Q[v.nome]??={n:v.nome,t:0,critico:0,atencao:0,observacao:0,ok:0,dd:{}};p.t++;p[gv(v)]++;(p.dd[v.d]??=[]).push(gv(v))});
  const L=Object.values(Q).sort((a,b)=>b.critico/b.t-a.critico/a.t||b.critico-a.critico);
  return `<thead><tr><th>Promotor</th><th class="au-n">Visitas</th><th class="au-n">Críticas</th><th class="au-n">Atenção</th><th class="au-n">Obs.</th><th class="au-n">OK</th>${dias7.map(d=>`<th class="au-esc">${DS(d)} ${dBR(d)}</th>`).join("")}</tr></thead><tbody>`+
@@ -2899,11 +2916,11 @@ function tabela(el){const f=k=>el.querySelector(`[data-f="${k}"]`).value,g=f("g"
  L.sort((x,y)=>{const A=K[ord.k](x),B=K[ord.k](y);return (A>B?1:A<B?-1:0)*ord.d||(x.d+x.ci).localeCompare(y.d+y.ci)});
  el.querySelector("[data-cnt]").textContent=`${L.length} de ${V7.length} visitas`;
  const th=(k,t,c="")=>`<th data-k="${k}" class="${c}">${t}${ord.k===k?(ord.d>0?" ↑":" ↓"):""}</th>`,fc=s=>s==="erro"||s==="ausente"?"au-ruim":s==="revisar"?"":"au-ok-t";
- const head=M==="gps"?`${th("g","Gravidade")}${th("d","Dia / hora")}${th("n","Promotor")}${th("l","Loja")}${th("m","Check-in × loja","au-n")}<th class="au-esc">GPS automático</th><th class="au-esc">Principal alerta</th>`
+ const head=M==="gps"?`${th("g","Gravidade")}${th("d","Dia / hora")}${th("n","Promotor")}${th("l","Loja")}${th("m","Check-in × loja","au-n")}<th class="au-esc">Raio da loja (GPS)</th><th class="au-esc">Principal alerta</th>`
   :`${th("g","Gravidade")}${th("d","Dia")}${th("n","Promotor")}${th("l","Loja")}<th>Check-in → check-out</th>${th("x","Deslocamento","au-n au-esc")}<th class="au-esc">Fotos</th><th class="au-esc">Principal alerta</th>`;
  el.querySelector("[data-tb]").innerHTML=`<thead><tr>${head}</tr></thead><tbody>`+L.map(v=>{const a0=alM(v)[0];
   const ini=`<tr class="l" data-id="${v.id}"><td><span class="au-tg au-${gv(v)}">${GN[gv(v)]}</span></td>`;
-  return M==="gps"?ini+`<td>${dBR(v.d)} ${esc(v.ci||"")}</td><td>${esc(nc(v.nome))}</td><td>${esc(lj(v.loja))}</td><td class="au-n au-${v.fx}">${dv(v)}</td><td class="au-esc">${v.cia?`<span class="au-ok-t">entrada ${esc(v.cia)}</span>`:'<span class="au-ruim">sem entrada</span>'}${v.co?(v.coa?` · <span class="au-ok-t">saída ${esc(v.coa)}</span>`:' · <span class="au-ruim">sem saída</span>'):""}</td><td class="au-esc" style="color:var(--mu)">${a0?esc(a0.t):"–"}</td></tr>`
+  return M==="gps"?ini+`<td>${dBR(v.d)} ${esc(v.ci||"")}</td><td>${esc(nc(v.nome))}</td><td>${esc(lj(v.loja))}</td><td class="au-n au-${v.fx}">${dv(v)}</td><td class="au-esc">${v.cia?`<span class="au-ok-t">entrada no raio ${esc(v.cia)}</span>`:'<span class="au-ruim">entrada fora do raio</span>'}${v.co?(v.coa?` · <span class="au-ok-t">saída no raio ${esc(v.coa)}</span>`:' · <span class="au-ruim">saída fora do raio</span>'):""}</td><td class="au-esc" style="color:var(--mu)">${a0?esc(a0.t):"–"}</td></tr>`
   :ini+`<td>${dBR(v.d)} · ${v.ordem}ª</td><td>${esc(nc(v.nome))}</td><td>${esc(lj(v.loja))}</td><td>${esc(v.ci||"–")} → ${esc(v.co||"sem check-out")}</td><td class="au-n au-esc">${v.desl?`${String(v.desl.km).replace(".",",")} km · ${v.desl.min} min`:"–"}</td><td class="au-esc"><span class="${fc(v.fotos.in&&v.fotos.in.st)}">IN</span>${v.fotos.out?` · <span class="${fc(v.fotos.out.st)}">OUT</span>`:""}</td><td class="au-esc" style="color:var(--mu)">${a0?esc(a0.t):"–"}</td></tr>`}).join("")+"</tbody>";
  el.querySelectorAll("[data-tb] th[data-k]").forEach(t=>t.onclick=()=>{ord={k:t.dataset.k,d:ord.k===t.dataset.k?-ord.d:1};tabela(el)});
  el.querySelectorAll("[data-tb] tr.l").forEach(tr=>tr.onclick=()=>abre(el,tr))}
