@@ -2328,8 +2328,8 @@ chips();render();go();
  if(!window.firebase||!firebase.apps||!firebase.apps.length)return;
  const db=firebase.firestore(),auth=firebase.auth();
  const aviso=t=>{try{(window.toast||toast)(t)}catch(e){console.log(t)}};
- const leitura=async()=>{const d=await db.doc("painel/leitura_dash").get();return d.exists?d.data().lida_em:null};
- const hist=async()=>{try{const d=await db.doc("painel/historico").get();return d.exists?d.data().lida_em:null}catch(e){return null}};
+ const leitura=async()=>{const d=await db.doc("painel/leitura_dash"+(window.__SUF||"")).get();return d.exists?d.data().lida_em:null};
+ const hist=async()=>{try{const d=await db.doc("painel/historico"+(window.__SUF||"")).get();return d.exists?d.data().lida_em:null}catch(e){return null}};
  async function esperaHist(h0){aviso("Plano do dia atualizado. Agora: Ontem, Radar, Highlight e Notas (cerca de 1 minuto).");for(let i=0;i<24;i++){await new Promise(x=>setTimeout(x,10000));if((await hist())!==h0){aviso("Tudo atualizado. Recarregando as telas…");setTimeout(()=>location.reload(),1800);return}}aviso("Ontem, Radar, Highlight e Notas continuam com a leitura anterior. Tente de novo em instantes.")}
  async function buscarAgora(){
   try{
@@ -2350,7 +2350,7 @@ chips();render();go();
   then(ok,er){return run().then(ok,er)},
   async upsert(reg){try{await db.collection("promotor_contato").doc(String(reg.user_id)).set(reg);return {error:null}}catch(e){return {error:e}}}};
   async function run(){try{
-   if(table==="leituras"){const d=await db.doc("painel/leitura_"+(f.origem||"dash")).get();if(!d.exists)return {data:[],error:null};const x=d.data();return {data:[{lida_em:x.lida_em,dados:JSON.parse(x.dados||"{}")}],error:null}}
+   if(table==="leituras"){const d=await db.doc("painel/leitura_"+(f.origem||"dash")+(window.__SUF||"")).get();if(!d.exists)return {data:[],error:null};const x=d.data();return {data:[{lida_em:x.lida_em,dados:JSON.parse(x.dados||"{}")}],error:null}}
    if(table==="promotor_contato"){const q=await db.collection("promotor_contato").get();return {data:q.docs.map(d=>d.data()),error:null}}
    return {data:[],error:null}}catch(e){return {data:null,error:e}}}
   return o}
@@ -2501,7 +2501,7 @@ chips();render();go();
 @media (max-width:700px){.lr2{grid-template-columns:118px minmax(0,1fr) 56px!important}.lgrid{margin-left:126px!important;margin-right:64px!important}.olr .opc{text-align:left}}
 </style><script type="text/x-app">try{document.querySelectorAll(".fper").forEach(e=>e.textContent=(window.__BASE&&window.__BASE.DEM&&window.__BASE.DEM.per)||"")}catch(e){}</script><script type="text/x-app">/* vigia: avisa se a busca automática parou */(function(){
  function br(){const a=new Date(Date.now()-3*3600e3);return {d:a.getUTCDay(),m:a.getUTCHours()*60+a.getUTCMinutes(),iso:a.toISOString().slice(0,10)}}
- async function checa(){try{if(!window.firebase||!firebase.apps||!firebase.apps.length)return;const x=await firebase.firestore().doc("painel/leitura_dash").get();if(!x.exists)return;
+ async function checa(){try{if(!window.firebase||!firebase.apps||!firebase.apps.length)return;const x=await firebase.firestore().doc("painel/leitura_dash"+(window.__SUF||"")).get();if(!x.exists)return;
   const t=new Date(x.data().lida_em),idade=Math.round((Date.now()-t)/60000),n=br();
   const jornada=(n.d>=1&&n.d<=5&&n.m>=7*60+25&&n.m<=17*60+5)||(n.d===6&&n.m>=7*60+25&&n.m<=12*60+5);
   let b=document.getElementById("vigia");let ib=0,hb="";try{const y=await firebase.firestore().doc("painel/bases"+(window.__SUF||"")).get();if(y.exists){const tb=new Date(y.data().lida_em);ib=Math.round((Date.now()-tb)/60000);hb=new Date(tb.getTime()-3*3600e3).toISOString().slice(11,16)}else ib=9999}catch(e){}
