@@ -30,9 +30,10 @@ import sharp from "sharp";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 
-const UF = "SP", DIAS = 14, R_DENTRO = 200, R_CINZA = 500, MAX_FOTOS_POR_RODADA = 160, MAX_IA_POR_RODADA = 80, IA_MODELO = "CLIP ViT-B/32 (gratuita)";
+import { ESCOPO, SUF, BR, ufIs, grava, le } from "./escopo.mjs";
+const DIAS = 14, R_DENTRO = 200, R_CINZA = 500, MAX_FOTOS_POR_RODADA = 160, MAX_IA_POR_RODADA = 80, IA_MODELO = "CLIP ViT-B/32 (gratuita)";
 const semAc = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-const chave = s => semAc(s).toUpperCase().replace(/\s+-\s+(SP|PR|SC|RS|RJ|MG)\s*$/, "").replace(/\s+/g, " ").trim();
+const chave = s => semAc(s).toUpperCase().replace(/\s+-\s+(SP|AC|AL|AM|AP|BA|CE|DF|ES|GO|MA|MG|MS|MT|PA|PB|PE|PI|PR|RJ|RN|RO|RR|RS|SC|SE|TO)\s*$/, "").replace(/\s+/g, " ").trim();
 const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
 const ini = new Date(Date.parse(hoje + "T12:00:00Z") - (DIAS - 1) * 864e5).toISOString().slice(0, 10);
 const hv = (a, b, c, d) => { if ([a, b, c, d].some(v => v == null || !isFinite(v))) return null; const t = Math.PI / 180, x = Math.sin((c - a) * t / 2) ** 2 + Math.cos(a * t) * Math.cos(c * t) * Math.sin((d - b) * t / 2) ** 2; return Math.round(2 * 6371000 * Math.asin(Math.sqrt(x))); };
@@ -51,16 +52,16 @@ const db = new pg.Client({ host: process.env.DB_HOST, port: +(process.env.DB_POR
   user: process.env.DB_USER, password: process.env.DB_PASSWORD, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 15000, statement_timeout: 120000 });
 await db.connect();
 await db.query("begin transaction read only");
-const VS = (await db.query(`select visita_id id, colaborador_nome nome, setor, colaborador_superior sup, colaborador_ativo ativo, pdv_nome loja, pdv_cidade cidade,
+const VS = (await db.query(`select visita_id id, pdv_uf_sigla::text uf, colaborador_nome nome, setor, colaborador_superior sup, colaborador_ativo ativo, pdv_nome loja, pdv_cidade cidade,
   pdv_endereco ender, pdv_numero num, pdv_bairro bairro, pdv_cep cep, visita_data::text d, visita_status st, visita_tipo_check_in tipo, visita_fora_roteiro fora,
   nullif(visita_check_in_manual,'') ci, nullif(visita_check_out_manual,'') co, nullif(visita_check_in_automatico,'') cia, nullif(visita_check_out_automatico,'') coa,
   nullif(visita_tempo_loja_manual,'') tlm, nullif(visita_tempo_loja_automatico,'') tla, check_in_latitude gps,
   nullif(visita_foto_check_in,'') fci, nullif(visita_foto_check_out,'') fco, visita_justificativa_motivo motivo
-  from public.pdvq_visitas where ambiente_nome='DUCOCO' and pdv_uf_sigla=$1 and visita_data between $2::date and $3::date`, [UF, ini, hoje])).rows;
-const PDV = (await db.query(`select nome, latitude la, longitude lo from public.pdvq_base_pdvs where uf::text=$1`, [UF])).rows;
+  from public.pdvq_visitas where ambiente_nome='DUCOCO' and ${ufIs("pdv_uf_sigla")} and visita_data between $1::date and $2::date`, [ini, hoje])).rows;
+const PDV = (await db.query(`select nome, latitude la, longitude lo from public.pdvq_base_pdvs where ${ufIs("uf")}`)).rows;
 // pesquisas por visita (formulários do dia na loja): respondidas x previstas
 const ATI = (await db.query(`select colaborador nome, pdv_nome loja, visita_data::text d, formulario_nome f, tarefa_status s
-  from public.pdvq_atividades where ambiente_nome='DUCOCO' and pdv_uf_sigla::text=$1 and visita_data between $2::date and $3::date`, [UF, ini, hoje])).rows;
+  from public.pdvq_atividades where ambiente_nome='DUCOCO' and ${ufIs("pdv_uf_sigla")} and visita_data between $1::date and $2::date`, [ini, hoje])).rows;
 await db.query("rollback"); await db.end();
 
 const PQK = {}; for (const a of ATI) { const k = a.nome + "|" + chave(a.loja) + "|" + a.d, x = (PQK[k] ||= { t: 0, r: 0, f: [] }); x.t++;
@@ -71,8 +72,8 @@ const V = VS.filter(v => v.ci && !/^CONTRATAR/i.test(v.nome || "")).map(v => ({ 
 const fmt = { dois: V.filter(v => v.g.lo != null).length, so_lat: V.filter(v => v.g.so_lat).length, vazio: V.filter(v => v.g.la == null).length };
 
 // ---------- fotos: análise automática (escura, cor sólida, tremida), com cache por URL ----------
-const cacheDoc = fsdb.doc("painel/auditoria_fotos");
-const C = (await cacheDoc.get()).exists ? JSON.parse((await cacheDoc.get()).data().dados || "{}") : {};
+const cacheDoc = fsdb.doc("painel/auditoria_fotos" + SUF);
+const C = JSON.parse((await le(fsdb, "painel/auditoria_fotos" + SUF)) || "{}");
 const urls = [...new Set(V.flatMap(v => [v.fci, v.fco]).filter(Boolean))].filter(u => !C[u]);
 async function analisa(u) {
   try {
@@ -191,7 +192,7 @@ const out = V.map(v => {
   const dAnt = v.ant && v.ant.p.la != null && v.g.la != null ? (v.g.lo != null ? hv(v.ant.p.la, v.ant.p.lo, v.g.la, v.g.lo) : Math.round(Math.abs(v.g.la - v.ant.p.la) * 111320)) : null;
   const dAqui = v.dci ?? v.dmin;
   if (dAnt != null && dAqui != null && dAqui > R_CINZA && !cad && dAnt <= (v.g.lo != null ? R_DENTRO : 100) && v.ant.k !== v.k)
-    add(3, "troca_loja", `Check-in feito ainda na loja anterior (${v.ant.loja.replace(/ - SP$/, "")})`);
+    add(3, "troca_loja", `Check-in feito ainda na loja anterior (${v.ant.loja.replace(/ - [A-Z]{2}$/, "")})`);
   if (v.g.la != null && v.g.dec >= 10 && cnt[v.nome + "|" + v.g.txt] >= 3) add(3, "coord_identica", `Coordenada idêntica repetida em ${cnt[v.nome + "|" + v.g.txt]} check-ins: GPS fixo/falso`);
   if (dAqui != null && dAqui > 2000 && !cad) { const o = V.filter(x => x !== v && x.nome === v.nome && x.k !== v.k && (x.dci ?? x.dmin) > 2000 && x.g.la != null && Math.abs(x.g.la - v.g.la) * 111320 <= 150 && (x.g.lo == null || v.g.lo == null || hv(x.g.la, x.g.lo, v.g.la, v.g.lo) <= 300)).length;
     if (o) add(3, "remoto_recorrente", `Check-in a ${v.dci != null ? "" : "no mínimo "}${fm(dAqui)} da loja, do mesmo ponto (latitude) usado em ${o} check-in(s) de outras lojas (confirmar endereço da loja)`); }
@@ -205,9 +206,9 @@ const out = V.map(v => {
   if (!v.co && v.d < hoje) add(2, "cc_sem_checkout", "Visita sem check-out");
   if (v.ant) { const ca = min(v.ant.co), gap = ci != null && ca != null ? ci - ca : null;
     const dl = v.ant.p.la != null && v.p.la != null && v.ant.p.lo != null && v.p.lo != null ? hv(v.ant.p.la, v.ant.p.lo, v.p.la, v.p.lo) : null;
-    if (ca == null && v.ant.ci) add(3, "cc_sobreposta", `Check-in feito com a visita anterior (${v.ant.loja.replace(/ - SP$/, "")}) ainda aberta`);
-    else if (gap != null && gap < -1) add(3, "cc_sobreposta", `Check-in ${Math.round(-gap)} min antes do check-out da visita anterior (${v.ant.loja.replace(/ - SP$/, "")})`);
-    else if (gap != null && dl != null && dl > 1000 && gap <= 2) add(3, "cc_mesmo_minuto", `Check-out em ${v.ant.loja.replace(/ - SP$/, "")} e check-in aqui ${gap <= 0 ? "no mesmo minuto" : "em " + Math.round(gap) + " min"}, com ${fm(dl)} entre as lojas`);
+    if (ca == null && v.ant.ci) add(3, "cc_sobreposta", `Check-in feito com a visita anterior (${v.ant.loja.replace(/ - [A-Z]{2}$/, "")}) ainda aberta`);
+    else if (gap != null && gap < -1) add(3, "cc_sobreposta", `Check-in ${Math.round(-gap)} min antes do check-out da visita anterior (${v.ant.loja.replace(/ - [A-Z]{2}$/, "")})`);
+    else if (gap != null && dl != null && dl > 1000 && gap <= 2) add(3, "cc_mesmo_minuto", `Check-out em ${v.ant.loja.replace(/ - [A-Z]{2}$/, "")} e check-in aqui ${gap <= 0 ? "no mesmo minuto" : "em " + Math.round(gap) + " min"}, com ${fm(dl)} entre as lojas`);
     else if (gap != null && dl != null && dl > 2000 && dl / 1000 / (gap / 60) > 80) add(3, "cc_deslocamento", `${fm(dl)} entre as lojas em ${Math.round(gap)} min (${Math.round(dl / 1000 / (gap / 60))} km/h): deslocamento impossível`);
     v.desl = dl != null && gap != null ? { km: +(dl / 1000).toFixed(1), min: Math.round(gap) } : null; }
   const fotos = { in: fotoSt(v.fci, v, "in"), out: completa || v.co ? fotoSt(v.fco, v, "out") : null };
@@ -219,7 +220,7 @@ const out = V.map(v => {
   if (pq && pq.t && pq.r < pq.t && (completa || v.co)) add(1, "cc_pesquisa", `Pesquisas ${pq.r}/${pq.t} respondidas`);
   A.sort((a, b) => b[0] - a[0]);
   const g = A.length ? A[0][0] : 0, gx = f => Math.max(0, ...A.filter(a => f(a[1])).map(a => a[0])), cc = c => c.startsWith("cc_");
-  return { id: v.id, d: v.d, nome: v.nome, setor: v.setor || "", sup: v.sup || "", loja: v.loja, cid: v.cidade || "", ordem: v.ordem, st: v.st, fora: v.fora,
+  return { id: v.id, uf: v.uf, d: v.d, nome: v.nome, setor: v.setor || "", sup: v.sup || "", loja: v.loja, cid: v.cidade || "", ordem: v.ordem, st: v.st, fora: v.fora,
     ci: hm(v.ci), co: hm(v.co), cia: hm(v.cia), coa: hm(v.coa), tlm: hm(v.tlm), tla: hm(v.tla), dci: v.dci, dmin: v.dmin, fx, gps: v.g.lo != null ? [+v.g.la.toFixed(6), +v.g.lo.toFixed(6)] : null, lat: v.g.la != null ? +v.g.la.toFixed(6) : null,
     pdv: v.p.la != null ? [v.p.la, v.p.lo] : null, ender: [v.ender, v.num, v.bairro, v.cep].filter(Boolean).join(", "), fotos, pq: pq ? [pq.r, pq.t, pq.f.slice(0, 6)] : null, desl: v.desl || null, g: G[g], gg: G[gx(c => !cc(c))], gc: G[gx(cc)], al: A.map(([a, c, t]) => ({ g: G[a], c, t, a: cc(c) ? "cc" : "gps" })) };
 });
@@ -235,9 +236,9 @@ const resumo = `auditoria GPS: ${out.length} visitas (${ini} a ${hoje}) · ` + G
   ` · status: ` + Object.entries(V.reduce((o, v) => (o[String(v.st)] = (o[String(v.st)] || 0) + 1, o), {})).map(([t, n]) => t + " " + n).join(", ") +
   ` · IA gratuita ${IA_ATIVA ? `ativa: ${iaFeitas} fotos agora${iaErro ? ", último erro " + iaErro : ""}` : "sem padrão treinado"} · pesquisas ligadas ${out.filter(o => o.pq).length}/${out.length} · fotos erradas (auto) ${Object.values(C).filter(f => !f.e && (f.l < 35 || f.s < 14 || f.b < 60)).length}/${Object.keys(C).length}`;
 console.log(resumo);
-if (process.env.GITHUB_STEP_SUMMARY) (await import("node:fs")).appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n### Auditoria GPS\n${resumo}\n`);
+if (process.env.GITHUB_STEP_SUMMARY) (await import("node:fs")).appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n### Auditoria GPS ${ESCOPO}\n${resumo}\n`);
 if (!process.env.SO_TESTE) {
-  await fsdb.doc("painel/auditoria_gps").set({ lida_em: meta.lida_em, dados: JSON.stringify({ meta, V: out }) });
-  await cacheDoc.set({ lida_em: meta.lida_em, dados: JSON.stringify(C) });
+  await grava(fsdb, "painel/auditoria_gps" + SUF, { lida_em: meta.lida_em }, JSON.stringify({ meta, V: out }));
+  await grava(fsdb, "painel/auditoria_fotos" + SUF, { lida_em: meta.lida_em }, JSON.stringify(C));
   console.log("auditoria gravada");
 }

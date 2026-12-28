@@ -14,7 +14,7 @@ import fs from "node:fs";
 import { initializeApp, cert } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 
-const UFS = ["SP"]; // só SP (decisão de 18/12/2026)
+import { ESCOPO, SUF, ufIs, doEscopo } from "./escopo.mjs"; // SP ou BR (28/12/2026)
 const agoraBR = new Date(Date.now() - 3 * 3600e3);
 const hoje = process.env.DIA || agoraBR.toISOString().slice(0, 10);
 const hhmm = d => d.toISOString().slice(11, 16);
@@ -28,7 +28,7 @@ const dur = m => Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0");
 // nomes e lojas no padrão do painel
 const MAP = JSON.parse(fs.readFileSync(new URL("./mapas.json", import.meta.url)));
 const semAc = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-const chave = s => semAc(s).toUpperCase().replace(/\s+-\s+(SP|PR|SC|RS|RJ|MG)\s*$/, "").replace(/\s+/g, " ").trim();
+const chave = s => semAc(s).toUpperCase().replace(/\s+-\s+(SP|AC|AL|AM|AP|BA|CE|DF|ES|GO|MA|MG|MS|MT|PA|PB|PE|PI|PR|RJ|RN|RO|RR|RS|SC|SE|TO)\s*$/, "").replace(/\s+/g, " ").trim();
 const LOJA = Object.fromEntries(MAP.LOJAS.map(l => [chave(l), l]));
 const CURTO = Object.fromEntries(Object.entries(MAP.FULL).map(([c, f]) => [f, c]));
 const ACENTO = { ASSAI: "Assaí", ATACADAO: "Atacadão", SAO: "São", JOSE: "José", JOAO: "João", ANDRE: "André", MAUA: "Mauá", CARAPICUIBA: "Carapicuíba", TATUAPE: "Tatuapé", FLORIANOPOLIS: "Florianópolis", ESPERANCA: "Esperança", CARRAO: "Carrão", JACANA: "Jaçanã", GRAVATAI: "Gravataí", AGUA: "Água", FABIO: "Fábio", ANTONIO: "Antônio", DAMIAO: "Damião", FLAVIO: "Flávio" };
@@ -55,8 +55,8 @@ const q = async (s, p) => (await db.query(s, p)).rows;
 
 const vis = await q(`select user_id, colaborador_nome nome, setor, colaborador_perfil perfil, pdv_uf_sigla uf, pdv_nome loja, pdv_cnpj cnpj, pdv_cidade cidade,
   visita_status st, visita_fora_roteiro fora, nullif(visita_check_in_manual,'') ci, nullif(visita_check_out_manual,'') co, nullif(visita_check_in_automatico,'') cia, visita_justificativa_motivo motivo, (coalesce(visita_justificativa_obs,'') ~* 'atest') atest
-  from public.pdvq_visitas where ambiente_nome='DUCOCO' and visita_data=$1::date and pdv_uf_sigla = any($2) and colaborador_nome not ilike 'CONTRATAR%'
-  order by colaborador_nome, nullif(visita_check_in_manual,'') nulls last`, [hoje, UFS]);
+  from public.pdvq_visitas where ambiente_nome='DUCOCO' and visita_data=$1::date and ${ufIs("pdv_uf_sigla")} and colaborador_nome not ilike 'CONTRATAR%'
+  order by colaborador_nome, nullif(visita_check_in_manual,'') nulls last`, [hoje]);
 // loja identificada pelo NOME (22/12/2026): o campo cnpj passa a guardar a chave do nome; o CNPJ real fica em cj só para achar a coordenada
 for (const v of vis) { v.cj = v.cnpj; v.cnpj = chave(v.loja); }
 const lojasK = [...new Set(vis.map(v => v.cnpj).filter(Boolean))];
@@ -66,7 +66,7 @@ const tip = Object.fromEntries((await q(`select pdv_nome c, round(percentile_con
   and visita_tempo_loja_manual ~ '^\\d+:\\d\\d' and visita_tempo_loja_manual::interval > interval '0' group by 1`, [lojasN, hoje])).map(r => [chave(r.c), +r.m]));
 // coordenada pelo nome da loja (cadastro de PDVs); o CNPJ só ajuda quando o nome do cadastro é diferente
 const geo = {};
-{ const rows = (await q(`select nome, cnpj, latitude la, longitude lo from public.pdvq_base_pdvs where uf::text = any($1)`, [UFS])).filter(r => +r.la && +r.lo);
+{ const rows = (await q(`select nome, cnpj, latitude la, longitude lo from public.pdvq_base_pdvs where ${ufIs("uf")}`)).filter(r => +r.la && +r.lo);
   const porCj = Object.fromEntries(rows.filter(r => r.cnpj).map(r => [r.cnpj, [+r.la, +r.lo]]));
   for (const r of rows) geo[chave(r.nome)] ||= [+r.la, +r.lo];
   for (const v of vis) if (!geo[v.cnpj] && porCj[v.cj]) geo[v.cnpj] = porCj[v.cj]; }
@@ -145,7 +145,7 @@ for (const [full, L] of Object.entries(porP)) {
     if (v.st === "Completa" && a != null && b != null && b - a < 30) CURTAS.push([n, nomeLoja(v.loja), v.ci.slice(0, 5), b - a, tip[v.cnpj] ?? null]); }
   if (pv && f === pv && !and.length) { const lastOut = Math.max(...rot.map(v => toMin(v.co) ?? 0)); if (lastOut && FIM - lastOut >= 60) CEDO.push([n, fmt(lastOut), FIM - lastOut]); }
 }
-const AF = []; { const vis2 = new Set(); for (const r of afRows) { const k = r.n + "|" + (r.m || ""); if (vis2.has(k)) continue; vis2.add(k);
+const AF = []; { const vis2 = new Set(); for (const r of afRows.filter(r => doEscopo(r.s))) { const k = r.n + "|" + (r.m || ""); if (vis2.has(k)) continue; vis2.add(k);
   AF.push([nomeCurto(r.n), r.s ? setorCurto(r.s) : "", String(r.m || "afastado"), r.o]); FULL[nomeCurto(r.n)] ||= r.n; } }
 const rk = { r: 0, a: 1, g: 2 };
 const idx = P.map((p, i) => i).sort((i, j) => rk[P[i].lv] - rk[P[j].lv] || P[i].saldo - P[j].saldo);
@@ -160,10 +160,10 @@ const dados = {
 const resumo = `${hoje} ${dados.D.gerado} · ${P.length} promotores · r ${P.filter(p => p.lv === "r").length} · a ${P.filter(p => p.lv === "a").length} · g ${P.filter(p => p.lv === "g").length} · afastados hoje ${AF.length} · curtas ${CURTAS.length} · cedo ${CEDO.length} · lojas sem tempo típico ${lojasK.filter(c => tip[c] == null).length}/${lojasK.length} · sem coordenada ${lojasK.filter(c => !geo[c]).length}`;
 console.log(resumo);
 // o resumo público mostra só números (o repositório é público: nada de nomes nos registros)
-if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Leitura\n${resumo}\n`);
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Leitura ${ESCOPO}\n${resumo}\n`);
 
 if (process.env.FIREBASE_SERVICE_ACCOUNT && !process.env.SO_TESTE) {
   initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
-  await getFirestore().doc("painel/leitura_dash").set({ lida_em: new Date().toISOString(), dados: JSON.stringify(dados) });
+  await getFirestore().doc("painel/leitura_dash" + SUF).set({ lida_em: new Date().toISOString(), dados: JSON.stringify(dados) });
   console.log("gravado no Firestore");
 }

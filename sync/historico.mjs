@@ -19,7 +19,8 @@ import fs from "node:fs";
 import { initializeApp, cert } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 
-const UF = "SP"; // só SP (decisão de 18/12/2026)
+import { ESCOPO, SUF, BR, ufIs, grava, ufDoSetor } from "./escopo.mjs"; // SP ou BR (28/12/2026)
+const UF = ESCOPO; // rótulo de fallback; cada registro leva a UF real
 const agoraBR = new Date(Date.now() - 3 * 3600e3);
 const hoje = process.env.DIA || agoraBR.toISOString().slice(0, 10);
 const addD = (d, n) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -37,7 +38,7 @@ const ativo = v => /^(sim|true|t|1|ativo)$/i.test(String(v ?? "").trim());
 // nomes e lojas no padrão do painel (iguais aos de plano.mjs)
 const MAP = JSON.parse(fs.readFileSync(new URL("./mapas.json", import.meta.url)));
 const semAc = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-const chave = s => semAc(s).toUpperCase().replace(/\s+-\s+(SP|PR|SC|RS|RJ|MG)\s*$/, "").replace(/\s+/g, " ").trim();
+const chave = s => semAc(s).toUpperCase().replace(/\s+-\s+(SP|AC|AL|AM|AP|BA|CE|DF|ES|GO|MA|MG|MS|MT|PA|PB|PE|PI|PR|RJ|RN|RO|RR|RS|SC|SE|TO)\s*$/, "").replace(/\s+/g, " ").trim();
 const LOJA = Object.fromEntries(MAP.LOJAS.map(l => [chave(l), l]));
 const CURTO = Object.fromEntries(Object.entries(MAP.FULL).map(([c, f]) => [f, c]));
 const ACENTO = { ASSAI: "Assaí", ATACADAO: "Atacadão", SAO: "São", JOSE: "José", JOAO: "João", ANDRE: "André", MAUA: "Mauá", CARAPICUIBA: "Carapicuíba", TATUAPE: "Tatuapé", ESPERANCA: "Esperança", CARRAO: "Carrão", JACANA: "Jaçanã", AGUA: "Água", FABIO: "Fábio", ANTONIO: "Antônio", DAMIAO: "Damião", FLAVIO: "Flávio" };
@@ -74,7 +75,7 @@ if (process.env.FIREBASE_SERVICE_ACCOUNT) {
   initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
   fsdb = getFirestore();
   if (!process.env.FORCAR && !process.env.SO_TESTE) {
-    const x = await fsdb.doc("painel/historico").get();
+    const x = await fsdb.doc("painel/historico" + SUF).get();
     if (x.exists && x.data().ref === ref) { console.log(`histórico de ${ref} já calculado: nada a fazer`); process.exit(0); }
   }
 }
@@ -86,13 +87,13 @@ await db.connect();
 await db.query("begin transaction read only");
 const q = async (s, p) => (await db.query(s, p)).rows;
 const t0 = Date.now();
-const VIS = await q(`select user_id uid, colaborador_nome nome, colaborador_ativo ativo, setor, pdv_nome loja, pdv_rede rede, pdv_cidade cidade, pdv_cnpj cnpj,
+const VIS = await q(`select user_id uid, pdv_uf_sigla::text uf, colaborador_nome nome, colaborador_ativo ativo, setor, pdv_nome loja, pdv_rede rede, pdv_cidade cidade, pdv_cnpj cnpj,
   visita_data::text d, visita_fora_roteiro fora, visita_status st, nullif(visita_check_in_manual,'') ci, nullif(visita_check_out_manual,'') co,
   (nullif(visita_foto_check_out,'') is not null) fco, visita_justificativa_motivo motivo,
   coalesce(visita_pesquisa_prevista,0) pp, coalesce(visita_pesquisa_respondida,0) pr
-  from public.pdvq_visitas where ambiente_nome='DUCOCO' and pdv_uf_sigla=$1 and visita_data between $2::date and $3::date`, [UF, INI, ref]);
-const ROT = await q(`select colaborador_nome nome, colaborador_setor setor, colaborador_ativo ativo, pdv_cnpj cnpj, pdv_nome loja, pdv_rede rede, pdv_cidade cidade, frequencia freq, dia_semana dia, numero_semana sem
-  from public.pdvq_roteiro_linha where ambiente_nome='DUCOCO' and pdv_uf_sigla=$1`, [UF]);
+  from public.pdvq_visitas where ambiente_nome='DUCOCO' and ${ufIs("pdv_uf_sigla")} and visita_data between $1::date and $2::date`, [INI, ref]);
+const ROT = await q(`select pdv_uf_sigla::text uf, colaborador_nome nome, colaborador_setor setor, colaborador_ativo ativo, pdv_cnpj cnpj, pdv_nome loja, pdv_rede rede, pdv_cidade cidade, frequencia freq, dia_semana dia, numero_semana sem
+  from public.pdvq_roteiro_linha where ambiente_nome='DUCOCO' and ${ufIs("pdv_uf_sigla")}`);
 // setor com dois ativos no roteiro: fica quem fez loja nos últimos 14 dias; o outro é sobra de cadastro (ex.: FT-13, Luan Kacone × Paulo Melo)
 const SOBRA = (() => { const lim = addD(hoje, -14), feitas = new Set(VIS.filter(v => v.d >= lim && /^complet/i.test(v.st || "")).map(v => v.nome)), por = {};
   for (const r of ROT) if (r.setor && !/^CONTRATAR/i.test(r.nome || "") && r.ativo !== false) (por[r.setor] ||= new Set()).add(r.nome);
@@ -102,10 +103,10 @@ if (SOBRA.size) { console.log(`roteiro: ${SOBRA.size} sobra(s) de cadastro fora 
 const nomesCad = [...new Set([...VIS.map(v => v.nome), ...ROT.map(r => r.nome)])];
 const CAD = Object.fromEntries((await q(`select nome, max(celular) cel, max(setor) setor from public.pdvq_base_promotores where ambiente='DUCOCO' and nome = any($1) group by 1`, [nomesCad])).map(r => [r.nome, r]));
 const RUPQ = (t, tab) => `select '${t}' t, date_trunc('week', "Data e Hora da pesquisa")::date::text w, "CNPJ do PDV" c, "Nome do PDV" loja, "Rede" rede, "Cidade" cid,
-  "Colaborador" col, "Categoria" cat, "Produto" p, "STATUS DO PRODUTO" s, "Data e Hora da pesquisa"::text d
-  from public.${tab} where "UF (Sigla)"::text=$1 and "Data e Hora da pesquisa" >= $2::date and "Data e Hora da pesquisa" < $3::date + 1`;
+  "Colaborador" col, "Categoria" cat, "Produto" p, "STATUS DO PRODUTO" s, "Data e Hora da pesquisa"::text d, "UF (Sigla)"::text uf
+  from public.${tab} where ${ufIs('"UF (Sigla)"')} and "Data e Hora da pesquisa" >= $1::date and "Data e Hora da pesquisa" < $2::date + 1`;
 const RUPR = await q(`select distinct on (t, c, p, w) * from (${RUPQ("DUCOCO", "pdvq_exec_ducoco_ruptura")} union all ${RUPQ("NOTCO", "pdvq_exec_notco_ruptura")} union all ${RUPQ("FROOTY", "pdvq_exec_frooty_ruptura")}) x
-  order by t, c, p, w, d desc`, [UF, RINI, W1[1]]);
+  order by t, c, p, w, d desc`, [RINI, W1[1]]);
 // loja identificada pelo NOME (22/12/2026): o campo cnpj passa a guardar a chave do nome
 for (const v of VIS) v.cnpj = chave(v.loja);
 for (const r of ROT) r.cnpj = r.loja ? chave(r.loja) : null;
@@ -135,7 +136,7 @@ if (d1dia) {
   for (const [full, vs] of Object.entries(porN)) {
     const n = nomeCurto(full), c = CAD[full] || {};
     const setor = setorCurto(vs.find(v => /DUCOCO|PROMOTOR VENDEDOR/i.test(v.setor || ""))?.setor || c.setor || vs[0].setor || "");
-    D1.P.push([n, /\d/.test(setor) ? setor : "sem setor", UF]);
+    D1.P.push([n, /\d/.test(setor) ? setor : "sem setor", vs[0].uf || UF]);
     vs.sort((a, b) => (toMin(a.ci) ?? 9999) - (toMin(b.ci) ?? 9999));
     D1.r[n] = vs.map(v => { const m = durV(v); return [nomeLoja(v.loja), v.st, v.ci ? v.ci.slice(0, 5) : "", v.co ? v.co.slice(0, 5) : "", m != null ? dur(m) : "", v.fora === "Sim", v.motivo || ""]; });
     const outs = vs.map(v => toMin(v.co)).filter(x => x != null);
@@ -178,7 +179,7 @@ for (const [full, setor] of promAtivos) {
   const g = {}; for (const v of vs) if (v.fora !== "Sim" && !ISENTO(v.motivo) && entre(v.d, [J.B[0], ref])) (g[v.d] ||= []).push(v);
   const D = Object.keys(g).sort().map(d => { const a = g[d], ci = a.map(v => toMin(v.ci)).filter(x => x != null);
     return [d, a.length, a.filter(feita).length, ci.length ? fmt(Math.min(...ci)) : "", a.filter(v => !feita(v)).map(v => [v.loja, v.st, v.motivo || ""])]; });
-  const row = { id: full, n: full, s: setor || c.setor || "", uf: UF, t: tel(c.cel), A, B, O: { ini: mi != null ? fmt(mi) : "", fim: mf != null ? fmt(mf) : "", dias: Object.keys(ini).length }, D };
+  const row = { id: full, n: full, s: setor || c.setor || "", uf: (vs[0] && vs[0].uf) || ufDoSetor(setor || c.setor), t: tel(c.cel), A, B, O: { ini: mi != null ? fmt(mi) : "", fim: mf != null ? fmt(mf) : "", dias: Object.keys(ini).length }, D };
   if (A.nota == null) row.novo = 1;
   NOTP.push(row);
 }
@@ -253,18 +254,18 @@ const antigos = Object.entries(ult).filter(([n, u]) => !ativo(u.at) && !promAtiv
 const vg = {};
 for (const r of ROT) if (contratar(r.nome)) {
   const setor = r.setor || String(r.nome).replace(/^CONTRATAR\s*-\s*/i, "");
-  const x = (vg[setor] ||= { setor, uf: UF, vis: 0, lojas: {} }); x.vis++;
+  const x = (vg[setor] ||= { setor, uf: r.uf || UF, vis: 0, lojas: {} }); x.vis++;
   const di = diaIdx(r.dia); (x.lojas[r.loja] ||= new Set()); if (di != null) x.lojas[r.loja].add(di);
 }
 const vagos = Object.values(vg).map(x => {
   const ant = VIS.filter(v => !contratar(v.nome) && !promAtivos.has(v.nome) && v.setor && chave(v.setor) === chave(x.setor)).sort((a, b) => b.d.localeCompare(a.d))[0];
-  return { setor: x.setor, uf: UF, vis: x.vis, novo: /PROMOTOR VENDEDOR/i.test(x.setor) && !ant ? true : undefined, antigo: ant ? ant.nome : null, ult: ant ? ant.d : null,
+  return { setor: x.setor, uf: x.uf, vis: x.vis, novo: /PROMOTOR VENDEDOR/i.test(x.setor) && !ant ? true : undefined, antigo: ant ? ant.nome : null, ult: ant ? ant.d : null,
     lojas: Object.entries(x.lojas).map(([l, s]) => [l, [...s].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(i => DS[i])]) };
 }).sort((a, b) => b.vis - a.vis);
 // lojas esquecidas: com promotor, 7+ dias sem visita feita e 2+ perdidas em 4 semanas
 const LJ = {};
 for (const v of VIS) {
-  const l = (LJ[v.cnpj || v.loja] ||= { loja: v.loja, rede: v.rede, uf: UF, cid: v.cidade, last: null, prog: 0, perd: 0, vago: 0, setor: "", nome: "", dn: "" });
+  const l = (LJ[v.cnpj || v.loja] ||= { loja: v.loja, rede: v.rede, uf: v.uf, cid: v.cidade, last: null, prog: 0, perd: 0, vago: 0, setor: "", nome: "", dn: "" });
   if (feita(v) && (!l.last || v.d > l.last)) l.last = v.d;
   if (v.fora !== "Sim" && entre(v.d, L4) && !ISENTO(v.motivo)) { l.prog++; if (!feita(v)) l.perd++; if (v.d >= l.dn) { l.dn = v.d; l.nome = v.nome; l.setor = v.setor || l.setor; } }
 }
@@ -283,10 +284,9 @@ const RAD = { ref, W1, W0, L4, L2, prom: RPROM, antigos, vagos, lojas, redes, do
 
 // feriados: lojas e setores com visita no roteiro naquele dia da semana
 const HB = JSON.parse(fs.readFileSync(new URL("./feriados.json", import.meta.url)));
-const HOLS = HB.filter(h => h.d >= addD(hoje, -1) && h.d <= addD(hoje, 45) && (!h.uf || h.uf === UF)).map(h => { // só feriados nacionais e de SP
+const HOLS = HB.filter(h => h.d >= addD(hoje, -1) && h.d <= addD(hoje, 45) && (!h.uf || (h.uf === "SP") !== BR)).map(h => { // feriados nacionais e os da UF do escopo
   const di = dow(h.d), cid = h.cid ? new Set(h.cid.map(chave)) : null;
-  if (h.uf && h.uf !== UF) return { ...h, prom: [], lojas: 0 };
-  const R = ROT.filter(r => diaIdx(r.dia) === di && (!cid || cid.has(chave(r.cidade))));
+  const R = ROT.filter(r => diaIdx(r.dia) === di && (!h.uf || r.uf === h.uf) && (!cid || cid.has(chave(r.cidade))));
   const g = {}; for (const r of R) { const k = contratar(r.nome) ? "Setor sem promotor|" + (r.setor || r.nome.replace(/^CONTRATAR\s*-\s*/i, "")) : r.nome + "|" + (r.setor || ""); (g[k] ||= new Set()).add(r.loja); }
   return { ...h, prom: Object.entries(g).map(([k, s]) => [k.split("|")[0], k.split("|")[1], [...s].sort()]).sort((a, b) => b[2].length - a[2].length), lojas: new Set(R.map(r => r.loja)).size };
 });
@@ -342,15 +342,15 @@ const resumo = [
   `Cobertura da pesquisa (semana): ${MK.map(m => `${m} ${COV.a[m]} de ${COV.rot}`).join(" · ")} lojas do roteiro`,
 ];
 console.log(resumo.join("\n"));
-if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "### Histórico\n" + resumo.map(x => "- " + x).join("\n") + "\n");
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "### Histórico " + ESCOPO + "\n" + resumo.map(x => "- " + x).join("\n") + "\n");
 
 const dados = { ref, gerado: new Date().toISOString(), D1, NOT, RAD, HOLS, RUP };
 const txt = JSON.stringify(dados);
 console.log(`tamanho: ${Math.round(txt.length / 1024)} KB`);
 if (process.env.SAIDA) fs.writeFileSync(process.env.SAIDA, txt);
 if (fsdb && !process.env.SO_TESTE) {
-  if (txt.length > 950000) throw new Error("histórico grande demais para um documento");
-  await fsdb.doc("painel/historico").set({ ref, lida_em: new Date().toISOString(), dados: txt });
-  await fsdb.doc("painel/leitura_notas").set({ lida_em: new Date().toISOString(), dados: JSON.stringify(NOT) });
+  // acima de 900 KB o documento é gravado em partes (escopo.mjs)
+  await grava(fsdb, "painel/historico" + SUF, { ref, lida_em: new Date().toISOString() }, txt);
+  await grava(fsdb, "painel/leitura_notas" + SUF, { lida_em: new Date().toISOString() }, JSON.stringify(NOT));
   console.log("gravado no Firestore");
 }

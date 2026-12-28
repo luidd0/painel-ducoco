@@ -14,7 +14,8 @@ import fs from "node:fs";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 
-const UF = "SP";
+import { ESCOPO, SUF, BR, ufIs, grava, ufDoSetor } from "./escopo.mjs"; // SP ou BR (28/12/2026)
+const UF = ESCOPO; // chave do total do escopo ("SP" ou "BR"); no BR cada UF também ganha a sua
 const agoraBR = new Date(Date.now() - 3 * 3600e3);
 const hoje = process.env.DIA || agoraBR.toISOString().slice(0, 10);
 const addD = (d, n) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -27,7 +28,7 @@ const toMin = s => { if (!s) return null; const [h, m] = String(s).split(":"); r
 const med = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), k = s.length >> 1; return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2; };
 const entre = (d, [a, b]) => d >= a && d <= b;
 const semAc = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-const chave = s => semAc(s).toUpperCase().replace(/\s+-\s+(SP|PR|SC|RS|RJ|MG)\s*$/, "").replace(/\s+/g, " ").trim();
+const chave = s => semAc(s).toUpperCase().replace(/\s+-\s+(SP|AC|AL|AM|AP|BA|CE|DF|ES|GO|MA|MG|MS|MT|PA|PB|PE|PI|PR|RJ|RN|RO|RR|RS|SC|SE|TO)\s*$/, "").replace(/\s+/g, " ").trim();
 const MAP = JSON.parse(fs.readFileSync(new URL("./mapas.json", import.meta.url)));
 const LOJA = Object.fromEntries(MAP.LOJAS.map(l => [chave(l), l]));
 const CURTO = Object.fromEntries(Object.entries(MAP.FULL).map(([c, f]) => [f, c]));
@@ -38,7 +39,7 @@ const nomeCurto = f => CURTO[f] || titulo(String(f).split(/\s+/).filter((w, i) =
 const setorCurto = s => String(s || "").replace(/^DUCOCO\s+/, "").replace(/^PROMOTOR VENDEDOR\s+/, "PV ").trim();
 const equipeDe = s => String(s || "").replace(/\s*-\s*\d+\s*$/, "").trim() || "sem setor";
 const tel = c => { const d = String(c || "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, ""); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : ""; };
-const semUF = n => String(n || "").replace(/\s*-\s*(SP|PR|SC|RS)\s*$/, "").trim();
+const semUF = n => String(n || "").replace(/\s*-\s*(SP|AC|AL|AM|AP|BA|CE|DF|ES|GO|MA|MG|MS|MT|PA|PB|PE|PI|PR|RJ|RN|RO|RR|RS|SC|SE|TO)\s*$/, "").trim();
 const km = (a, b) => { if (!a || !b) return null; const R = 6371, r = Math.PI / 180, x = Math.sin((b[0] - a[0]) * r / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin((b[1] - a[1]) * r / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
 const r1 = x => Math.round(x * 10) / 10;
 const contratar = n => /^CONTRATAR/i.test(n || "");
@@ -62,24 +63,24 @@ await db.connect();
 await db.query("begin transaction read only");
 const q = async (s, p) => (await db.query(s, p)).rows;
 const t0 = Date.now();
-const VS = await q(`select colaborador_nome nome, setor, pdv_nome loja, pdv_cnpj cnpj, pdv_rede rede, visita_data::text d, visita_fora_roteiro fora, visita_status st,
+const VS = await q(`select pdv_uf_sigla::text uf, colaborador_nome nome, setor, pdv_nome loja, pdv_cnpj cnpj, pdv_rede rede, visita_data::text d, visita_fora_roteiro fora, visita_status st,
   nullif(visita_check_in_manual,'') ci, nullif(visita_check_out_manual,'') co, nullif(visita_check_in_automatico,'') cia, nullif(visita_check_out_automatico,'') coa,
   visita_justificativa_motivo motivo, coalesce(visita_total_foto,0) fotos
-  from public.pdvq_visitas where ambiente_nome='DUCOCO' and pdv_uf_sigla=$1 and visita_data between $2::date and $3::date`, [UF, INI, hoje]);
-const ROT = await q(`select colaborador_nome nome, colaborador_setor setor, colaborador_ativo ativo, pdv_cnpj cnpj, pdv_nome loja, pdv_cidade cidade, pdv_bairro bairro, dia_semana dia
-  from public.pdvq_roteiro_linha where ambiente_nome='DUCOCO' and pdv_uf_sigla=$1`, [UF]);
+  from public.pdvq_visitas where ambiente_nome='DUCOCO' and ${ufIs("pdv_uf_sigla")} and visita_data between $1::date and $2::date`, [INI, hoje]);
+const ROT = await q(`select pdv_uf_sigla::text uf, colaborador_nome nome, colaborador_setor setor, colaborador_ativo ativo, pdv_cnpj cnpj, pdv_nome loja, pdv_cidade cidade, pdv_bairro bairro, dia_semana dia
+  from public.pdvq_roteiro_linha where ambiente_nome='DUCOCO' and ${ufIs("pdv_uf_sigla")}`);
 // setor com dois ativos no roteiro: fica quem fez loja nos últimos 14 dias; o outro é sobra de cadastro (ex.: FT-13, Luan Kacone × Paulo Melo)
 const SOBRA = (() => { const lim = addD(hoje, -14), feitas = new Set(VS.filter(v => v.d >= lim && /^complet/i.test(v.st || "")).map(v => v.nome)), por = {};
   for (const r of ROT) if (r.setor && !/^CONTRATAR/i.test(r.nome || "") && r.ativo !== false) (por[r.setor] ||= new Set()).add(r.nome);
   const s = new Set(); for (const ns of Object.values(por)) if (ns.size > 1 && [...ns].some(n => feitas.has(n))) for (const n of ns) if (!feitas.has(n)) s.add(n);
   return s; })();
 if (SOBRA.size) { console.log(`roteiro: ${SOBRA.size} sobra(s) de cadastro fora do cálculo`); for (let i = ROT.length - 1; i >= 0; i--) if (SOBRA.has(ROT[i].nome)) ROT.splice(i, 1); }
-const PDV = await q(`select nome, cnpj, cidade, uf, rede, bairro, latitude la, longitude lo from public.pdvq_base_pdvs where uf::text=$1`, [UF]);
+const PDV = await q(`select nome, cnpj, cidade, uf, rede, bairro, latitude la, longitude lo from public.pdvq_base_pdvs where ${ufIs("uf")}`);
 const nomes = [...new Set(ROT.map(r => r.nome).filter(n => !contratar(n)))];
 const CAD = Object.fromEntries((await q(`select nome, max(celular) cel, max(setor) setor, max(bairro) bairro, max(cidade) cidade
   from public.pdvq_base_promotores where ambiente='DUCOCO' and nome = any($1) group by 1`, [nomes])).map(r => [r.nome, r]));
-const ATI = await q(`select colaborador nome, pdv_nome loja, pdv_cnpj cnpj, formulario_nome f, tarefa_status s, pesquisas p
-  from public.pdvq_atividades where ambiente_nome='DUCOCO' and pdv_uf_sigla::text=$1 and visita_data=$2::date`, [UF, hoje]);
+const ATI = await q(`select pdv_uf_sigla::text uf, colaborador nome, pdv_nome loja, pdv_cnpj cnpj, formulario_nome f, tarefa_status s, pesquisas p
+  from public.pdvq_atividades where ambiente_nome='DUCOCO' and ${ufIs("pdv_uf_sigla")} and visita_data=$1::date`, [hoje]);
 // loja identificada pelo NOME (22/12/2026): o campo cnpj passa a guardar a chave do nome; o CNPJ real fica em cj só para achar a coordenada
 for (const x of [...VS, ...ROT, ...ATI]) { x.cj = x.cnpj; x.cnpj = x.loja ? chave(x.loja) : null; }
 await db.query("rollback"); await db.end();
@@ -98,7 +99,7 @@ for (const v of VS) {
   if (v.st !== "Completa" || !entre(v.d, PER) || contratar(v.nome)) continue;
   const t = durA(v); if (!t) continue;
   const pi = ix(VP, v.nome, () => v.nome);
-  const li = ix(VL, semUF(v.loja), () => [semUF(v.loja), UF, semAc(v.rede || "OUTRAS").toUpperCase()]);
+  const li = ix(VL, semUF(v.loja), () => [semUF(v.loja), v.uf, semAc(v.rede || "OUTRAS").toUpperCase()]);
   const si = v.setor ? ix(VSet, v.setor, () => v.setor) : 0;
   VV.push([pi, li, rdd(v.d), t[0], String(t[1]).slice(0, 5), String(t[2]).slice(0, 5), si]);
 }
@@ -124,13 +125,16 @@ const porSetor = {}; for (const v of inPer) (porSetor[v.setor || "sem setor"] ||
 const setorRows = Object.entries(porSetor).map(([s, vs]) => {
   const cnt = {}; vs.forEach(v => cnt[v.nome] = (cnt[v.nome] || 0) + 1);
   const atual = rotSetor[s] ? [...rotSetor[s]].join(" / ") : Object.entries(cnt).sort((a, b) => b[1] - a[1])[0][0];
-  return { ...stat(vs), setor: s, uf: UF, colab: atual, equipe: equipeDe(s) };
+  return { ...stat(vs), setor: s, uf: vs[0].uf, colab: atual, equipe: equipeDe(s) };
 }).sort((a, b) => a.setor.localeCompare(b.setor, "pt", { numeric: true }));
 const porEq = {}; for (const v of inPer) (porEq[equipeDe(v.setor)] ||= []).push(v);
 const lab = d => `${DS[dow(d)]} ${rdd(d)}`;
-const PRV = { periodo: `${rdd(PER[0])} a ${rfull(PER[1])}`, uf: { [UF]: stat(inPer) }, equipe: Object.fromEntries(Object.entries(porEq).map(([e, vs]) => [e, stat(vs)])), setor: setorRows,
-  cmp: { ant: lab(d1a), atu: lab(d1), uf: { [UF]: [stat(fechado.filter(v => v.d === d1a)), stat(fechado.filter(v => v.d === d1))] } },
-  sem: { ant: `${rdd(W0[0])} a ${rdd(W0[1])}`, atu: `${rdd(W1[0])} a ${rdd(W1[1])}`, uf: { [UF]: [stat(fechado.filter(v => entre(v.d, W0))), stat(fechado.filter(v => entre(v.d, W1)))] } } };
+// total do escopo e, no BR, cada UF separada (o painel filtra pela UF escolhida)
+const UFL = BR ? [...new Set(VS.map(v => v.uf))].sort() : [];
+const porUF = (L, f) => Object.fromEntries([[UF, f(L)], ...UFL.map(u => [u, f(L.filter(v => v.uf === u))])]);
+const PRV = { periodo: `${rdd(PER[0])} a ${rfull(PER[1])}`, uf: porUF(inPer, stat), ufs: UFL, equipe: Object.fromEntries(Object.entries(porEq).map(([e, vs]) => [e, stat(vs)])), setor: setorRows,
+  cmp: { ant: lab(d1a), atu: lab(d1), uf: porUF(fechado, L => [stat(L.filter(v => v.d === d1a)), stat(L.filter(v => v.d === d1))]) },
+  sem: { ant: `${rdd(W0[0])} a ${rdd(W0[1])}`, atu: `${rdd(W1[0])} a ${rdd(W1[1])}`, uf: porUF(fechado, L => [stat(L.filter(v => entre(v.d, W0))), stat(L.filter(v => entre(v.d, W1)))]) } };
 
 // ---------- PQ (pesquisas de hoje)
 const MARCA = { FROOTY: "Frooty", DUCOCO: "Ducoco", NOTCO: "NotCo" };
@@ -139,18 +143,20 @@ const parseF = f => { const m = semAc(f).toUpperCase().match(/-\s*(\w+)\s*-\s*(.
 const visHoje = {}; for (const v of VS) if (v.d === hoje) visHoje[v.nome + "|" + v.cnpj] = v.st === "Completa" || visHoje[v.nome + "|" + v.cnpj] === true;
 const FQ = {}, LAm = {};
 for (const t of ATI) {
-  const x = (FQ[t.f] ||= { f: t.f, ...parseF(t.f), uf: { [UF]: { prev: 0, feita: 0, resp: 0, prod: 0, prodr: 0 } } }).uf[UF];
-  x.prev++;
+  const z = () => ({ prev: 0, feita: 0, resp: 0, prod: 0, prodr: 0 }), fu = (FQ[t.f] ||= { f: t.f, ...parseF(t.f), uf: { [UF]: z() } }).uf;
+  const xs = BR ? [fu[UF], (fu[t.uf] ||= z())] : [fu[UF]];
+  const inc = (k, n = 1) => xs.forEach(o => o[k] += n);
+  inc("prev");
   if (!visHoje[t.nome + "|" + t.cnpj]) continue;
   const ok = /^sim/i.test(t.s || ""), arr = Array.isArray(t.p) ? t.p : null;
-  x.feita++; if (ok) x.resp++;
-  x.prod += arr && arr.length ? arr.length : 1; x.prodr += arr && arr.length ? arr.filter(b => b === true || b === "t").length : (ok ? 1 : 0);
-  if (!ok) { const k = t.nome + "|" + t.cnpj; const l = (LAm[k] ||= [nomeCurto(t.nome), nomeLoja(t.loja), UF, []]); const p = parseF(t.f); l[3].push(`${p.marca} · ${p.tipo}`); }
+  inc("feita"); if (ok) inc("resp");
+  inc("prod", arr && arr.length ? arr.length : 1); inc("prodr", arr && arr.length ? arr.filter(b => b === true || b === "t").length : (ok ? 1 : 0));
+  if (!ok) { const k = t.nome + "|" + t.cnpj; const l = (LAm[k] ||= [nomeCurto(t.nome), nomeLoja(t.loja), t.uf, []]); const p = parseF(t.f); l[3].push(`${p.marca} · ${p.tipo}`); }
 }
 const PQ = { dia: rfull(hoje), F: Object.values(FQ).sort((a, b) => a.f.localeCompare(b.f)), LA: Object.values(LAm).sort((a, b) => b[3].length - a[3].length) };
 
 // ---------- promotores ativos, casas (CEP) e lojas do roteiro
-const ativos = new Map(); for (const r of ROT) if (!contratar(r.nome) && r.ativo !== false) ativos.set(r.nome, r.setor || ativos.get(r.nome) || "");
+const ativos = new Map(), ufP = {}; for (const r of ROT) if (!contratar(r.nome) && r.ativo !== false) { ativos.set(r.nome, r.setor || ativos.get(r.nome) || ""); ufP[r.nome] ||= r.uf; }
 let fsdb = null;
 if (process.env.FIREBASE_SERVICE_ACCOUNT) { if (!getApps().length) initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) }); fsdb = getFirestore(); }
 // casa do promotor: posição aproximada pelo bairro (centro das lojas da Rock-at no mesmo bairro; sem bairro, a cidade).
@@ -158,17 +164,17 @@ if (process.env.FIREBASE_SERVICE_ACCOUNT) { if (!getApps().length) initializeApp
 const centro = (cid, bai) => { const L = PDV.filter(p => chave(p.cidade) === chave(cid) && (!bai || chave(p.bairro) === chave(bai)) && +p.la && +p.lo); if (!L.length) return null; return [r4(L.reduce((t, p) => t + +p.la, 0) / L.length), r4(L.reduce((t, p) => t + +p.lo, 0) / L.length), 1]; };
 const casaDe = n => { const c = CAD[n] || {}; return (c.bairro && centro(c.cidade, c.bairro)) || centro(c.cidade); };
 const PRO = [];
-for (const [n, s] of [...ativos].sort((a, b) => a[0].localeCompare(b[0]))) { const c = CAD[n] || {}; PRO.push([n, s || c.setor || "", tel(c.cel), titulo(c.bairro || ""), titulo(c.cidade || ""), UF, casaDe(n)]); }
+for (const [n, s] of [...ativos].sort((a, b) => a[0].localeCompare(b[0]))) { const c = CAD[n] || {}; PRO.push([n, s || c.setor || "", tel(c.cel), titulo(c.bairro || ""), titulo(c.cidade || ""), ufP[n] || ufDoSetor(s), casaDe(n)]); }
 const pIdx = Object.fromEntries(PRO.map((p, i) => [p[0], i]));
 const RL = {}; // lojas do roteiro por CNPJ
 for (const r of ROT) {
   const k = r.cnpj || chave(r.loja);
-  const l = (RL[k] ||= { cnpj: r.cnpj, cj: r.cj, loja: r.loja, cidade: r.cidade, bairro: r.bairro, setores: new Set(), donos: new Set(), vaga: false, dias: new Set() });
+  const l = (RL[k] ||= { cnpj: r.cnpj, cj: r.cj, uf: r.uf, loja: r.loja, cidade: r.cidade, bairro: r.bairro, setores: new Set(), donos: new Set(), vaga: false, dias: new Set() });
   if (r.setor && (r.ativo !== false || contratar(r.nome))) l.setores.add(r.setor); if (contratar(r.nome)) { l.vaga = true; if (!r.setor) l.setores.add(String(r.nome).replace(/^CONTRATAR\s*-\s*/i, "")); } else if (r.ativo !== false) l.donos.add(r.nome); /* linha antiga de quem saiu não conta como dono */
   const di = diaIdx(r.dia); if (di != null) l.dias.add(di);
 }
 const lojasRot = Object.values(RL).map(l => ({ ...l, geo: geoL(l.cj, l.loja), setor: [...l.setores][0] || "" }));
-const BUS = { PRO, LJ: lojasRot.map(l => [semUF(l.loja), titulo(semAc(l.cidade || "")), UF, setorCurto(l.setor), [...l.donos][0] || (l.vaga ? "CONTRATAR" : ""), l.geo ? [...l.geo, 0] : null, [...l.donos].map(n => pIdx[n]).filter(x => x != null), titulo(l.bairro || ""), [...l.dias].sort((a, b) => a - b).join("")]) };
+const BUS = { PRO, LJ: lojasRot.map(l => [semUF(l.loja), titulo(semAc(l.cidade || "")), l.uf, setorCurto(l.setor), [...l.donos][0] || (l.vaga ? "CONTRATAR" : ""), l.geo ? [...l.geo, 0] : null, [...l.donos].map(n => pIdx[n]).filter(x => x != null), titulo(l.bairro || ""), [...l.dias].sort((a, b) => a - b).join("")]) };
 
 // ---------- L7D (lojas há mais de 7 dias sem visita completa)
 const ultC = {}; for (const v of VS) if (v.st === "Completa" && v.d <= ref) { const k = v.cnpj; if (!ultC[k] || v.d > ultC[k]) ultC[k] = v.d; }
@@ -192,15 +198,15 @@ lojasRot.forEach((l, i) => {
   }
   casa.sort((a, b) => a.km - b.km); rota.sort((a, b) => a.km - b.km);
   const av = VS.filter(v => v.cnpj === l.cnpj && v.fora === "Sim" && v.d >= addD(hoje, -7)).map(v => [v.nome, rdd(v.d), v.st]);
-  L7D.push({ id: i, loja: semUF(l.loja), cidade: titulo(semAc(l.cidade || "")), bairro: titulo(l.bairro || ""), uf: UF, setor: l.setor, dono: donos.join(" / "), vaga: l.vaga && !donos.length,
+  L7D.push({ id: i, loja: semUF(l.loja), cidade: titulo(semAc(l.cidade || "")), bairro: titulo(l.bairro || ""), uf: l.uf, setor: l.setor, dono: donos.join(" / "), vaga: l.vaga && !donos.length,
     ult: u ? rfull(u) : "", ultd: u ? DS[dow(u)] : "", dias, prog: vs.length, nc: vs.filter(v => v.st === "Completa").length, nj: vs.filter(v => v.st === "Justificada").length,
     mot: Object.entries(mc).sort((a, b) => b[1] - a[1])[0]?.[0] || "", geo: !!l.geo, gap: false, av, casa: casa.slice(0, 8), rota: rota.slice(0, 14), nca: casa.length ? null : nca, nro: rota.length ? null : nro });
 });
 L7D.sort((a, b) => (b.dias ?? 999) - (a.dias ?? 999));
 
 // ---------- LOJ (base de PDVs) e ATV
-const LOJ = PDV.map(p => [p.nome, semAc(p.cidade || "").toUpperCase(), UF, p.rede || "", +p.la ? r4(+p.la) : null, +p.lo ? r4(+p.lo) : null]).sort((a, b) => a[0].localeCompare(b[0]));
-const ATV = {}; for (const [n, s] of ativos) ATV[n] = { s: s || null, e: equipeDe(s), l: lojasRot.filter(l => l.donos.has(n)).length, uf: UF };
+const LOJ = PDV.map(p => [p.nome, semAc(p.cidade || "").toUpperCase(), String(p.uf || ""), p.rede || "", +p.la ? r4(+p.la) : null, +p.lo ? r4(+p.lo) : null]).sort((a, b) => a[0].localeCompare(b[0]));
+const ATV = {}; for (const [n, s] of ativos) ATV[n] = { s: s || null, e: equipeDe(s), l: lojasRot.filter(l => l.donos.has(n)).length, uf: ufP[n] || ufDoSetor(s) };
 
 // ---------- resumo e gravação
 const resumo = [
@@ -211,7 +217,7 @@ const resumo = [
   `Lojas há mais de 7 dias: ${L7D.length} (${L7D.filter(l => l.dias == null).length} sem visita em 60 dias) · PDVs na base: ${LOJ.length}`,
 ];
 console.log(resumo.join("\n"));
-if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "### Bases do Plano de ação\n" + resumo.map(x => "- " + x).join("\n") + "\n");
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "### Bases do Plano de ação " + ESCOPO + "\n" + resumo.map(x => "- " + x).join("\n") + "\n");
 // a base de PDVs vai em documentos próprios (limite de 1 MB por documento no Firestore)
 const LOJtxt = [], PASSO = 6000; for (let i = 0; i < LOJ.length; i += PASSO) LOJtxt.push(JSON.stringify(LOJ.slice(i, i + PASSO)));
 const dados = { gerado: new Date().toISOString(), hoje, VIS, DEM, PRV, PQ, BUS, L7D, LOJn: LOJtxt.length, ATV };
@@ -219,8 +225,7 @@ const txt = JSON.stringify(dados);
 console.log(`tamanho: ${Math.round(txt.length / 1024)} KB + base de PDVs em ${LOJtxt.length} partes (${LOJtxt.map(s => Math.round(s.length / 1024) + " KB").join(", ")})`);
 if (process.env.SAIDA) fs.writeFileSync(process.env.SAIDA, txt);
 if (fsdb && !process.env.SO_TESTE) {
-  if (txt.length > 1000000) throw new Error("bases grandes demais para um documento");
-  for (const [i, s] of LOJtxt.entries()) { if (s.length > 1000000) throw new Error("parte da base de PDVs grande demais"); await fsdb.doc(`painel/bases_loj_${i}`).set({ lida_em: new Date().toISOString(), dados: s }); }
-  await fsdb.doc("painel/bases").set({ lida_em: new Date().toISOString(), dados: txt });
+  for (const [i, s] of LOJtxt.entries()) { if (s.length > 1000000) throw new Error("parte da base de PDVs grande demais"); await fsdb.doc(`painel/bases${SUF}_loj_${i}`).set({ lida_em: new Date().toISOString(), dados: s }); }
+  await grava(fsdb, "painel/bases" + SUF, { lida_em: new Date().toISOString() }, txt);
   console.log("gravado no Firestore");
 }
