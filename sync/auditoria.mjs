@@ -179,13 +179,17 @@ const out = V.map(v => {
   const cad = CAD[v.k], fx = v.dci != null ? faixa(v.dci) : v.dmin != null ? (v.dmin > R_CINZA ? "fora" : v.dmin > R_DENTRO ? "cinza" : "lat_ok") : "sem_gps";
   if (v.g.la == null) add(2, "ci_sem_gps", "Check-in sem coordenada de GPS");
   else if (cad) add(1, "cadastro", cad.tipo === "invalido" ? "Coordenada da loja inválida no cadastro: distância não avaliável" : cad.tipo === "sem_coord" ? "Loja sem coordenada no cadastro" : `Provável coordenada errada no cadastro (check-ins de promotores diferentes concordam a ~${fm(cad.m)})`);
-  else if (fx === "fora") add(3, "ci_fora", `Check-in a ${fm(v.dci)} da loja`);
+  else if (fx === "fora" && v.dci != null) add(3, "ci_fora", `Check-in a ${fm(v.dci)} da loja`);
   else if (v.dmin != null && v.dmin > R_CINZA) add(3, "ci_fora", `Check-in a no mínimo ${fm(v.dmin)} da loja (pela latitude)`);
   else if (v.dmin != null && v.dmin > R_DENTRO) add(1, "ci_cinza", `Check-in a no mínimo ${fm(v.dmin)} da loja (zona cinza, pela latitude)`);
   else if (fx === "cinza") add(1, "ci_cinza", `Check-in na zona cinza (${fm(v.dci)})`);
   const completa = /complet/i.test(v.st || "");
-  if (!v.cia) add(2, "sem_auto_in", "A Rock-at não detectou entrada automática (GPS) na loja: só check-in manual");
-  if (completa && v.co && !v.coa) add(2, "sem_auto_out", "A Rock-at não detectou saída automática (GPS) da loja: só check-out manual");
+  // Tipo de check-in/out "Manual" na Rock-at = marcou fora do raio da loja (o GPS não confirmou). Validado em 28/12/2026:
+  // 100% dos check-ins "Manual" estão sem entrada automática; pela latitude, 61% (SP) e 72% (BR) deles estão claramente fora da loja, contra 13–17% dos "Manual + GPS".
+  // Entrada e saída fora do raio = crítico; só uma das duas = atenção.
+  const entFora = !v.cia, saiFora = completa && !!v.co && !v.coa, gR = entFora && saiFora ? 3 : 2;
+  if (entFora) add(gR, "sem_auto_in", `Entrada fora do raio da loja: check-in "Manual" na Rock-at (o GPS não confirmou a presença)${saiFora ? "; a saída também" : ""}`);
+  if (saiFora) add(gR, "sem_auto_out", `Saída fora do raio da loja: check-out "Manual" na Rock-at (o GPS não confirmou a presença)${entFora ? "; a entrada também" : ""}`);
   const tm = min(v.tlm), ta = min(v.tla);
   if (v.cia && v.coa && tm != null && ta != null && tm >= 30 && ta < tm * 0.5)
     add(ta < tm * 0.25 ? 3 : 2, "tempo_gps_baixo", `Pelo GPS ficou ${hm(v.tla) || Math.round(ta) + " min"} na loja, contra ${hm(v.tlm)} marcado (${Math.round(100 * ta / tm)}%)`);
@@ -220,7 +224,7 @@ const out = V.map(v => {
   if (pq && pq.t && pq.r < pq.t && (completa || v.co)) add(1, "cc_pesquisa", `Pesquisas ${pq.r}/${pq.t} respondidas`);
   A.sort((a, b) => b[0] - a[0]);
   const g = A.length ? A[0][0] : 0, gx = f => Math.max(0, ...A.filter(a => f(a[1])).map(a => a[0])), cc = c => c.startsWith("cc_");
-  return { id: v.id, uf: v.uf, d: v.d, nome: v.nome, setor: v.setor || "", sup: v.sup || "", loja: v.loja, cid: v.cidade || "", ordem: v.ordem, st: v.st, fora: v.fora,
+  return { id: v.id, uf: v.uf, ent: v.cia ? 1 : 0, sai: /complet/i.test(v.st || "") && v.co ? (v.coa ? 1 : 0) : null, d: v.d, nome: v.nome, setor: v.setor || "", sup: v.sup || "", loja: v.loja, cid: v.cidade || "", ordem: v.ordem, st: v.st, fora: v.fora,
     ci: hm(v.ci), co: hm(v.co), cia: hm(v.cia), coa: hm(v.coa), tlm: hm(v.tlm), tla: hm(v.tla), dci: v.dci, dmin: v.dmin, fx, gps: v.g.lo != null ? [+v.g.la.toFixed(6), +v.g.lo.toFixed(6)] : null, lat: v.g.la != null ? +v.g.la.toFixed(6) : null,
     pdv: v.p.la != null ? [v.p.la, v.p.lo] : null, ender: [v.ender, v.num, v.bairro, v.cep].filter(Boolean).join(", "), fotos, pq: pq ? [pq.r, pq.t, pq.f.slice(0, 6)] : null, desl: v.desl || null, g: G[g], gg: G[gx(c => !cc(c))], gc: G[gx(cc)], al: A.map(([a, c, t]) => ({ g: G[a], c, t, a: cc(c) ? "cc" : "gps" })) };
 });
