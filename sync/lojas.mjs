@@ -78,7 +78,7 @@ for (const v of vis) (visPor[v.k] ||= []).push(v);
 const fichas = [], idx = [];
 // vaga: "Vaga em Aberto - 10" (número do setor), padrão pedido em 22/12/2026
 const vagaLbl = x => { const m = /FT\s*-\s*(\d+)/i.exec(x || ""); return "Vaga em Aberto" + (m ? " - " + m[1] : ""); };
-const docId = k => "n-" + semAc(String(k)).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const docId = k => (ESCOPO === "BR" ? "br-" : "n-") + semAc(String(k)).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 for (const L of Object.values(porLoja)) {
   const R = L.rot;
   const titular = R.find(r => !/^CONTRATAR/i.test(r.nome)) || R[0];

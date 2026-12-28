@@ -21,6 +21,8 @@ const hhmm = d => d.toISOString().slice(11, 16);
 const nowMin = process.env.DIA ? 24 * 60 : agoraBR.getUTCHours() * 60 + agoraBR.getUTCMinutes();
 const sabado = new Date(hoje + "T12:00:00Z").getUTCDay() === 6;
 const FIM = sabado ? 11 * 60 : 16 * 60;
+// fuso: a jornada termina 16h (sáb 11h) no horário local; MT, MS, AM, RO e RR estão 1h atrás de Brasília, AC 2h
+const ATRAS = { MT: 1, MS: 1, AM: 1, RO: 1, RR: 1, AC: 2 };
 const toMin = s => { if (!s) return null; const [h, m] = String(s).split(":"); return +h * 60 + +m; };
 const fmt = m => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
 const dur = m => Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0");
@@ -107,7 +109,7 @@ for (const [full, L] of Object.entries(porP)) {
   let pos = ult ? geo[ult.cnpj] : null;
   const atual = and.sort((a, b) => toMin(b.ci) - toMin(a.ci))[0];
   let at = 0, precisa = 0;
-  const resta = Math.max(0, FIM - nowMin);
+  const resta = Math.max(0, FIM + 60 * (ATRAS[L[0].uf] || 0) - nowMin);
   if (atual) {
     const ini = toMin(atual.ci), dec = Math.max(0, nowMin - ini), t = tip[atual.cnpj] ?? null;
     at = [nomeLoja(atual.loja) + (atual.fora === "Sim" ? " (avulsa)" : ""), fmt(ini), dec, t];

@@ -205,7 +205,9 @@ lojasRot.forEach((l, i) => {
 L7D.sort((a, b) => (b.dias ?? 999) - (a.dias ?? 999));
 
 // ---------- LOJ (base de PDVs) e ATV
-const LOJ = PDV.map(p => [p.nome, semAc(p.cidade || "").toUpperCase(), String(p.uf || ""), p.rede || "", +p.la ? r4(+p.la) : null, +p.lo ? r4(+p.lo) : null]).sort((a, b) => a[0].localeCompare(b[0]));
+// BR: a base de PDVs do país inteiro passa de 59 mil lojas; fica só o que está nas cidades atendidas pelo roteiro (cobertura e mapa)
+const cidRot = new Set(ROT.map(r => chave(r.cidade || "")));
+const LOJ = PDV.filter(p => !BR || cidRot.has(chave(p.cidade || ""))).map(p => [p.nome, semAc(p.cidade || "").toUpperCase(), String(p.uf || ""), p.rede || "", +p.la ? r4(+p.la) : null, +p.lo ? r4(+p.lo) : null]).sort((a, b) => a[0].localeCompare(b[0]));
 const ATV = {}; for (const [n, s] of ativos) ATV[n] = { s: s || null, e: equipeDe(s), l: lojasRot.filter(l => l.donos.has(n)).length, uf: ufP[n] || ufDoSetor(s) };
 
 // ---------- resumo e gravação
