@@ -88,9 +88,10 @@ const S = ESCP.map(x => {
 const PO = Object.values(S.reduce((o, x) => { const p = (o[x.sup + "|" + x.polo] ||= { uf: BR ? x.uf : UF, sup: x.sup, polo: x.polo, n: 0, t: 0, q: 0, qi: 0 }); p.n++; if (x.fol === "TER") p.t++; if (x.fol === "QUA") p.q++; if (x.fol === "QUI") p.qi++; return o; }, {}))
   .map(p => ({ ...p, min: p.n - Math.max(p.t, p.q, p.qi), st: p.n === 1 ? "Promotor único no polo – dia de menor impacto" : p.n - Math.max(p.t, p.q, p.qi) > 0 ? "OK – polo sempre coberto" : "Atenção – polo fica sem promotor em um dia" }))
   .sort((a, b) => a.sup.localeCompare(b.sup) || a.polo.localeCompare(b.polo));
-const ESC = { S, L, IM, PO, fonte: PL.fonte || "planilha de escala", base: `roteiro Rock-at de ${new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10).split("-").reverse().join("/")} · ${linhas.length} linhas · ${S.length} setores (SP ${S.filter(x => x.sup === "SP").length} · SPI ${S.filter(x => x.sup === "SPI").length})` };
+const ESC = { S, L, IM, PO, fonte: PL.fonte || "planilha de escala", base: `roteiro Rock-at de ${new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10).split("-").reverse().join("/")} · ${linhas.length} linhas · ${S.length} setores (${[...new Set(S.map(x => x.sup))].sort().map(u => `${u} ${S.filter(x => x.sup === u).length}`).join(" · ")})` };
 
-const resumo = `escala: ${S.length} setores (SP ${S.filter(x => x.sup === "SP").length}, SPI ${S.filter(x => x.sup === "SPI").length}) · ${L.length} lojas · perdem visita ${L.filter(l => l.vp > 0).length} · sem visita na semana ${L.filter(l => l.cr === "C").length}`;
+const porSup = [...new Set(S.map(x => x.sup))].sort().map(u => `${u} ${S.filter(x => x.sup === u).length}`).join(", ");
+const resumo = `escala: ${S.length} setores (${porSup}) · ${L.length} lojas · perdem visita ${L.filter(l => l.vp > 0).length} · sem visita na semana ${L.filter(l => l.cr === "C").length}`;
 console.log(resumo);
 if (process.env.GITHUB_STEP_SUMMARY) (await import("node:fs")).appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n### Escala 5x2 ${ESCOPO}\n${resumo}\n`);
 if (!process.env.SO_TESTE) { await fsdb.doc("painel/escala" + SUF).set({ lida_em: new Date().toISOString(), dados: JSON.stringify(ESC) }); console.log("escala gravada"); }

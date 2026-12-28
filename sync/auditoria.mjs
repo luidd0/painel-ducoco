@@ -74,7 +74,7 @@ const fmt = { dois: V.filter(v => v.g.lo != null).length, so_lat: V.filter(v => 
 // ---------- fotos: análise automática (escura, cor sólida, tremida), com cache por URL ----------
 const cacheDoc = fsdb.doc("painel/auditoria_fotos" + SUF);
 const C = JSON.parse((await le(fsdb, "painel/auditoria_fotos" + SUF)) || "{}");
-const urls = [...new Set(V.flatMap(v => [v.fci, v.fco]).filter(Boolean))].filter(u => !C[u]);
+const urls = [...new Set([...V].sort((a, b) => b.d.localeCompare(a.d)).flatMap(v => [v.fci, v.fco]).filter(Boolean))].filter(u => !C[u]); // mais recentes primeiro
 async function analisa(u) {
   try {
     const r = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!r.ok) return { e: r.status };

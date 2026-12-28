@@ -337,7 +337,7 @@ const resumo = [
   `D-1 ${d1dia}: ${D1.P.length} promotores · ${Object.values(D1.r).flat().length} visitas (${["Completa", "Justificada", "Pendente"].map(s => s + " " + Object.values(D1.r).flat().filter(x => x[1] === s).length).join(", ")}) · saída cedo ${D1.cedo.length}`,
   `Notas: ${NOTP.length} promotores ativos · com nota ${NOTP.filter(p => p.A.nota != null).length} · média ${Math.round(NOTP.filter(p => p.A.nota != null).reduce((t, p) => t + p.A.nota, 0) / Math.max(1, NOTP.filter(p => p.A.nota != null).length))}%`,
   `Radar: ${RPROM.length} promotores com sinal (alto ${RPROM.filter(p => p.sc >= 5).length}) · ${vagos.length} setores sem promotor · ${lojas.length} lojas esquecidas · ${antigos.length} saíram · dias roteiro: ${[...new Set(ROT.map(r => r.dia))].join("/")}`,
-  `Ruptura SP: semana ${RUP.RW.a} = ${pc(ta)} (${ta[1]} de ${ta[0]}) · anterior ${RUP.RW.b} = ${pc(tb)} (${tb[1]} de ${tb[0]}) · ${Lj.length} lojas · ${Pl.length} produtos · semanas ${RUP.W.join(" ")}`,
+  `Ruptura ${ESCOPO}: semana ${RUP.RW.a} = ${pc(ta)} (${ta[1]} de ${ta[0]}) · anterior ${RUP.RW.b} = ${pc(tb)} (${tb[1]} de ${tb[0]}) · ${Lj.length} lojas · ${Pl.length} produtos · semanas ${RUP.W.join(" ")}`,
   `Ruptura por marca (semana): ${MK.map(m => `${m} ${pc(M[m][iA] || [0, 0])}`).join(" · ")}`,
   `Cobertura da pesquisa (semana): ${MK.map(m => `${m} ${COV.a[m]} de ${COV.rot}`).join(" · ")} lojas do roteiro`,
 ];
