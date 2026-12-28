@@ -65,7 +65,7 @@ jobs:
           echo "tudo=$TUDO" >> $GITHUB_OUTPUT; echo "hora=$HORA" >> $GITHUB_OUTPUT; echo "forcar_hist=$FH" >> $GITHUB_OUTPUT
           echo "SP $H:$M · tudo=$TUDO · hora cheia=$HORA · reforço do histórico=$FH"
       # se a Rock-at estiver lenta (timeout), tenta de novo uma vez depois de 45 s
-      - name: Leitura do dia
+      - name: Leitura do dia · SP
         run: node plano.mjs || { echo "Rock-at lenta, nova tentativa em 45 s"; sleep 45; node plano.mjs; }
         working-directory: sync
         env:
@@ -74,12 +74,23 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
           DIA: ${{ inputs.dia }}
+      - name: Leitura do dia · BR
+        run: node plano.mjs || { echo "Rock-at lenta, nova tentativa em 45 s"; sleep 45; node plano.mjs; }
+        working-directory: sync
+        continue-on-error: true
+        env:
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
+          DIA: ${{ inputs.dia }}
+          ESCOPO: BR
       # modelo da IA gratuita das fotos (CLIP, ~90 MB): baixado uma vez e guardado entre as buscas
       - uses: actions/cache@v5
         with:
           path: sync/.modelos
           key: clip-vit-b32-q8-v1
-      - name: Auditoria GPS (a cada leitura)
+      - name: Auditoria GPS (a cada leitura) · SP
         working-directory: sync
         continue-on-error: true
         run: node auditoria.mjs || { echo "Rock-at lenta, nova tentativa em 45 s"; sleep 45; node auditoria.mjs; }
@@ -88,7 +99,17 @@ jobs:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
-      - name: Histórico (Ontem, Radar, Highlight, Notas)
+      - name: Auditoria GPS (a cada leitura) · BR
+        working-directory: sync
+        continue-on-error: true
+        run: node auditoria.mjs || { echo "Rock-at lenta, nova tentativa em 45 s"; sleep 45; node auditoria.mjs; }
+        env:
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
+          ESCOPO: BR
+      - name: Histórico (Ontem, Radar, Highlight, Notas) · SP
         working-directory: sync
         continue-on-error: true
         run: node historico.mjs || { echo "Rock-at lenta, nova tentativa em 45 s"; sleep 45; node historico.mjs; }
@@ -98,7 +119,18 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
           FORCAR: ${{ (steps.quando.outputs.tudo == '1' || steps.quando.outputs.forcar_hist == '1') && '1' || '' }}
-      - name: Bases do Plano de ação (hora cheia e botão)
+      - name: Histórico (Ontem, Radar, Highlight, Notas) · BR
+        working-directory: sync
+        continue-on-error: true
+        run: node historico.mjs || { echo "Rock-at lenta, nova tentativa em 45 s"; sleep 45; node historico.mjs; }
+        env:
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
+          FORCAR: ${{ (steps.quando.outputs.tudo == '1' || steps.quando.outputs.forcar_hist == '1') && '1' || '' }}
+          ESCOPO: BR
+      - name: Bases do Plano de ação (hora cheia e botão) · SP
         if: steps.quando.outputs.tudo == '1' || steps.quando.outputs.hora == '1'
         working-directory: sync
         continue-on-error: true
@@ -108,7 +140,18 @@ jobs:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
-      - name: Escala 5x2 (hora cheia e botão)
+      - name: Bases do Plano de ação (hora cheia e botão) · BR
+        if: steps.quando.outputs.tudo == '1' || steps.quando.outputs.hora == '1'
+        working-directory: sync
+        continue-on-error: true
+        run: node bases.mjs || { echo "Rock-at lenta, nova tentativa em 45 s"; sleep 45; node bases.mjs; }
+        env:
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
+          ESCOPO: BR
+      - name: Escala 5x2 (hora cheia e botão) · SP
         if: steps.quando.outputs.tudo == '1' || steps.quando.outputs.hora == '1'
         working-directory: sync
         continue-on-error: true
@@ -118,7 +161,18 @@ jobs:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
-      - name: Consulta de loja (hora cheia e botão)
+      - name: Escala 5x2 (hora cheia e botão) · BR
+        if: steps.quando.outputs.tudo == '1' || steps.quando.outputs.hora == '1'
+        working-directory: sync
+        continue-on-error: true
+        run: node escala.mjs
+        env:
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
+          ESCOPO: BR
+      - name: Consulta de loja (hora cheia e botão) · SP
         if: steps.quando.outputs.tudo == '1' || steps.quando.outputs.hora == '1'
         working-directory: sync
         continue-on-error: true
@@ -128,3 +182,14 @@ jobs:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
+      - name: Consulta de loja (hora cheia e botão) · BR
+        if: steps.quando.outputs.tudo == '1' || steps.quando.outputs.hora == '1'
+        working-directory: sync
+        continue-on-error: true
+        run: node lojas.mjs
+        env:
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SO_TESTE: ${{ inputs.so_teste == 'sim' && '1' || '' }}
+          ESCOPO: BR
